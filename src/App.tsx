@@ -23,6 +23,7 @@ import {
   Bookmark,
   History,
   Trash2,
+  Zap,
 } from 'lucide-react';
 
 import { AppMode, Article, FearGreedData, FeedConfig, ViewLayoutMode, WorldRegionId } from './types';
@@ -122,7 +123,6 @@ import { BackToTop } from './components/common/BackToTop';
 import { AudioMiniPlayer } from './components/common/AudioMiniPlayer';
 import { CatalystCountdownPill } from './components/common/CatalystCountdownPill';
 import { LiveTicker } from './components/tickers/LiveTicker';
-import { StockTickerTape } from './components/tickers/StockTickerTape';
 import { CommoditiesTicker } from './components/tickers/CommoditiesTicker';
 import { DoomsdayModal } from './components/modals/DoomsdayModal';
 import { CatalystCalendarModal } from './components/modals/CatalystCalendarModal';
@@ -136,13 +136,34 @@ import { ShareSnapshotModal } from './components/modals/ShareSnapshotModal';
 import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsModal';
 
 export default function App() {
-  const [mode, setMode] = useState<AppMode>('crypto');
-  const initialCached = useMemo(() => loadCachedArticlesForMode('crypto'), []);
+  const initialUrlParams = useMemo(() => {
+    if (typeof window === 'undefined') return { mode: 'crypto' as AppMode, story: '', q: '', topic: '' };
+    const sp = new URLSearchParams(window.location.search);
+    const m = sp.get('mode') === 'world' ? ('world' as AppMode) : ('crypto' as AppMode);
+    return {
+      mode: m,
+      story: sp.get('story') || '',
+      q: sp.get('q') || '',
+      topic: sp.get('topic') || '',
+    };
+  }, []);
+
+  const [mode, setMode] = useState<AppMode>(initialUrlParams.mode);
+  const initialCached = useMemo(() => loadCachedArticlesForMode(initialUrlParams.mode), [initialUrlParams.mode]);
   const [articles, setArticles] = useState<Article[]>(initialCached);
   const articlesRef = useRef(articles);
   articlesRef.current = articles;
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState(initialUrlParams.topic || 'all');
   const [activeRegion, setActiveRegion] = useState<WorldRegionId>('all');
+  const [tickerTab, setTickerTab] = useState<'crypto' | 'stocks' | 'commodities'>(
+    initialUrlParams.mode === 'world' ? 'stocks' : 'crypto'
+  );
+  const [catchUpDismissed, setCatchUpDismissed] = useState(false);
+  const pendingDeepLinkRef = useRef<{ story: string; q: string } | null>(
+    initialUrlParams.story || initialUrlParams.q
+      ? { story: initialUrlParams.story, q: initialUrlParams.q }
+      : null
+  );
   const [rotationSeed, setRotationSeed] = useState<number>(0);
   const rotationSeedRef = useRef<number>(0);
   const [query, setQuery] = useState('');
@@ -1237,9 +1258,11 @@ export default function App() {
 
     // Instantly load cached articles for the target mode, preventing cross-mode bleed
     const restored = loadCachedArticlesForMode(newMode);
+    setReaderArticle(null);
     setArticles(restored);
     setLoading(restored.length === 0);
     setMode(newMode);
+    setTickerTab(newMode === 'world' ? 'stocks' : 'crypto');
     setFilter('all');
     setActiveRegion('all');
     setQuery('');
@@ -1272,7 +1295,7 @@ export default function App() {
 
   useEffect(() => {
     const hidden = new Set(mode === 'world' ? dashboardSettings.worldHidden : dashboardSettings.cryptoHidden);
-    if (filter !== 'all' && filter !== 'saved' && filter !== 'history' && filter !== 'new' && hidden.has(filter)) {
+    if (filter !== 'all' && filter !== 'saved' && filter !== 'history' && filter !== 'new' && filter !== 'catchup' && hidden.has(filter)) {
       setFilter('all');
     }
   }, [mode, dashboardSettings, filter]);
@@ -1353,6 +1376,72 @@ export default function App() {
   const newArticlesCount = useMemo(() => {
     return currentModeArticles.filter(a => a.date.getTime() > lastVisitTime).length;
   }, [currentModeArticles, lastVisitTime]);
+
+  // Feature 1: "Catch Me Up" Digest (New Dispatches & Major Multi-Source Developing Stories Since Last Visit)
+  const catchUpDigest = useMemo(() => {
+    if (currentModeArticles.length === 0) {
+      return { newCount: 0, developingIds: new Set<string>(), developingCount: 0, elapsedLabel: '2h ago' };
+    }
+    const now = Date.now();
+    const diffMins = Math.max(15, Math.round((now - lastVisitTime) / 60000));
+    const elapsedLabel =
+      diffMins >= 120
+        ? `${Math.round(diffMins / 60)}h ago`
+        : `${diffMins}m ago`;
+
+    const windowArticles =
+      newArticlesCount >= 4
+        ? currentModeArticles.filter(a => a.date.getTime() > lastVisitTime)
+        : currentModeArticles.slice(0, Math.min(28, currentModeArticles.length));
+
+    const scoredDeveloping = windowArticles
+      .map(a => {
+        const relCount = articleClusters.get(a.id)?.length || 0;
+        const sig = analyzeSignalQuality(a);
+        return { article: a, relCount, score: relCount * 15 + (sig.isHardSignal ? 10 : 0) };
+      })
+      .filter(item => item.relCount >= 1 || item.score >= 10)
+      .sort((a, b) => b.score - a.score || b.article.date.getTime() - a.article.date.getTime());
+
+    const topDeveloping =
+      scoredDeveloping.length >= 2
+        ? scoredDeveloping.slice(0, 8).map(item => item.article)
+        : windowArticles.slice(0, 6);
+
+    return {
+      newCount: windowArticles.length,
+      developingIds: new Set(topDeveloping.map(a => a.id)),
+      developingCount: topDeveloping.length,
+      elapsedLabel,
+    };
+  }, [currentModeArticles, lastVisitTime, newArticlesCount, articleClusters]);
+
+  // Feature 2A: Resolve Incoming Shareable Deep-Link (?mode=...&story=...&q=...) into Terminal Reader Drawer
+  useEffect(() => {
+    const pending = pendingDeepLinkRef.current;
+    if (!pending || currentModeArticles.length === 0) return;
+
+    const targetId = pending.story.trim();
+    const targetQ = pending.q.trim().toLowerCase();
+    let matched = targetId
+      ? currentModeArticles.find(a => a.id === targetId)
+      : undefined;
+
+    if (!matched && targetQ) {
+      matched = currentModeArticles.find(a =>
+        a.title.toLowerCase().includes(targetQ.slice(0, 28))
+      );
+    }
+
+    if (matched) {
+      pendingDeepLinkRef.current = null;
+      setReaderArticle(matched);
+      try {
+        const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+        window.history.replaceState({}, '', cleanUrl);
+      } catch {}
+    }
+  }, [currentModeArticles]);
 
   // Feature 5: Nearest Macro Catalyst (live 1s tick isolated in CatalystCountdownPill)
   const nearestCatalyst = useMemo(() => {
@@ -1488,9 +1577,11 @@ export default function App() {
         filter === 'history' ||
         (filter === 'radar'
           ? matchesAnyRadarTerm(a, radarTerms)
-          : filter === 'new'
-            ? a.date.getTime() > lastVisitTime
-            : (a.matchedCategories.includes(filter) || a.primaryCat === filter));
+          : filter === 'catchup'
+            ? catchUpDigest.developingIds.has(a.id)
+            : filter === 'new'
+              ? a.date.getTime() > lastVisitTime
+              : (a.matchedCategories.includes(filter) || a.primaryCat === filter));
       if (!matchCat) return false;
       if (!q) return true;
 
@@ -1519,7 +1610,7 @@ export default function App() {
       filtered: signalResult,
       hiddenFluffCount: fluffCount,
     };
-  }, [currentModeArticles, savedArticles, modeReadHistory, filter, activeRegion, articleClusters, query, lastVisitTime, mode, radarTerms, signalOnly]);
+  }, [currentModeArticles, savedArticles, modeReadHistory, filter, activeRegion, articleClusters, query, lastVisitTime, mode, radarTerms, signalOnly, catchUpDigest.developingIds]);
 
   // Play all Saved articles for current mode in persistent Commute Audio Mini-Player
   const handlePlaySavedQueue = useCallback(() => {
@@ -1552,14 +1643,25 @@ export default function App() {
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
   }, []);
 
-  // Copy share link helper
-  const handleCopyLink = useCallback((id: string, link: string) => {
+  // Feature 2A: Copy Shareable Hatty's News Deep-Link (brings friends directly to Hatty's News with the story drawer open!)
+  const handleCopyLink = useCallback((id: string, fallbackLink: string) => {
+    let shareUrl = fallbackLink;
+    if (typeof window !== 'undefined') {
+      const targetArt =
+        articlesRef.current.find(a => a.id === id) ||
+        savedArticles.find(a => a.id === id) ||
+        readHistory.find(a => a.id === id);
+      const artMode = targetArt?.mode || mode;
+      const titleParam = targetArt ? `&q=${encodeURIComponent(targetArt.title.slice(0, 42))}` : '';
+      shareUrl = `${window.location.origin}${window.location.pathname}?mode=${artMode}&story=${encodeURIComponent(id)}${titleParam}`;
+    }
+
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(link).catch(() => {});
+        navigator.clipboard.writeText(shareUrl).catch(() => {});
       } else {
         const el = document.createElement('textarea');
-        el.value = link;
+        el.value = shareUrl;
         document.body.appendChild(el);
         el.select();
         document.execCommand('copy');
@@ -1567,9 +1669,15 @@ export default function App() {
       }
     } catch {}
     setCopiedId(id);
+    setRefreshToast({
+      message: "🔗 Copied Hatty's News story link — ready to share with friends!",
+      active: false,
+    });
+    if (refreshToastTimerRef.current) window.clearTimeout(refreshToastTimerRef.current);
+    refreshToastTimerRef.current = window.setTimeout(() => setRefreshToast(null), 2500);
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 2000);
-  }, []);
+  }, [mode, savedArticles, readHistory]);
 
   // Open Perspective Comparator / Story Timeline Modal
   const handleOpenPerspective = useCallback(
@@ -1581,11 +1689,6 @@ export default function App() {
     },
     []
   );
-
-  // In-App Reader Drawer Helpers
-  useEffect(() => {
-    setReaderArticle(null);
-  }, [mode]);
 
   // Automatically record any opened dispatch in Recently Read History
   useEffect(() => {
@@ -1814,19 +1917,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
   }, []);
 
-  // LiveCoinWatch bottom widget loader
-  useEffect(() => {
-    const script = document.createElement('script');
-    script.src = 'https://www.livecoinwatch.com/static/lcw-widget.js';
-    script.defer = true;
-    document.body.appendChild(script);
-    return () => {
-      try {
-        document.body.removeChild(script);
-      } catch {}
-    };
-  }, []);
-
   return (
     <div className="min-h-screen text-[var(--ink)]">
       {/* Sentiment & Threat Modals */}
@@ -1962,21 +2052,67 @@ export default function App() {
           onOpenNotifications={() => setShowNotificationModal(true)}
         />
 
-        {/* Dedicated Top Ticker Strip (Stays Stuck with Header on Scroll — Clickable Pills Filter Feed!) */}
+        {/* Feature 3A: Single Unified Market Bar with Quick Tabs ([CRYPTO | STOCKS | COMMODITIES]) */}
         <div id="top-sub-bar" className="relative z-10 py-1 px-3 sm:px-4 bg-[var(--bg2)] border-b border-[var(--border)]">
           <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
+            {/* Quick Market Track Switcher Pill */}
+            <div className="flex items-center gap-0.5 bg-black/20 dark:bg-white/[0.04] p-0.5 rounded-lg border border-[var(--border)] shrink-0 font-mono text-[10px]">
+              <button
+                type="button"
+                onClick={() => setTickerTab('crypto')}
+                className={`px-2 py-0.5 rounded font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                  tickerTab === 'crypto'
+                    ? 'bg-red-500/20 text-red-400 border border-red-500/40 shadow-sm'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+                title="Show Live Crypto Prices"
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${tickerTab === 'crypto' ? 'bg-red-500' : 'bg-gray-400'} shrink-0`} />
+                <span>CRYPTO</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTickerTab('stocks')}
+                className={`px-2 py-0.5 rounded font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                  tickerTab === 'stocks'
+                    ? 'bg-blue-500/20 text-blue-400 border border-blue-500/40 shadow-sm'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+                title="Show Live Stocks & Global Macro Indices"
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${tickerTab === 'stocks' ? 'bg-blue-500' : 'bg-gray-400'} shrink-0`} />
+                <span>STOCKS</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTickerTab('commodities')}
+                className={`px-2 py-0.5 rounded font-bold transition-all flex items-center gap-1 cursor-pointer ${
+                  tickerTab === 'commodities'
+                    ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40 shadow-sm'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+                title="Show Live Commodities & Energy"
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${tickerTab === 'commodities' ? 'bg-amber-500' : 'bg-gray-400'} shrink-0`} />
+                <span className="hidden xs:inline">COMMODITIES</span>
+                <span className="xs:hidden">CMDTY</span>
+              </button>
+            </div>
+
             <div className="flex-1 min-w-0 overflow-hidden">
-              {mode === 'crypto' ? (
+              <div className={tickerTab === 'crypto' ? 'block' : 'hidden'}>
                 <LiveTicker
                   activeQuery={query}
                   onSelectSymbol={handleTickerSelectSymbol}
                   onBatchPriceTick={handleBatchPriceTick}
                 />
-              ) : (
+              </div>
+              {tickerTab !== 'crypto' && (
                 <CommoditiesTicker
                   marketQuotes={marketQuotes}
                   activeQuery={query}
                   onSelectSymbol={handleTickerSelectSymbol}
+                  externalTab={tickerTab}
                 />
               )}
             </div>
@@ -2077,7 +2213,95 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Feature 1: Inline Personal "MY RADAR" Watchlist Manager */}
+        {/* Feature 1: "Catch Me Up" Banner (What Happened Since Your Last Visit) */}
+        <AnimatePresence initial={false}>
+          {!catchUpDismissed &&
+            catchUpDigest.newCount > 0 &&
+            filter !== 'saved' &&
+            filter !== 'history' &&
+            filter !== 'radar' &&
+            !query && (
+              <motion.section
+                initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+                animate={{ opacity: 1, height: 'auto', marginBottom: 12 }}
+                exit={{ opacity: 0, height: 0, marginBottom: 0 }}
+                transition={{ duration: 0.2 }}
+                className="overflow-hidden"
+              >
+                <div
+                  className={`rounded-xl border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-sm ${
+                    filter === 'catchup'
+                      ? 'bg-emerald-500/15 border-emerald-500/50'
+                      : mode === 'world'
+                        ? 'bg-blue-500/10 border-blue-500/30'
+                        : 'bg-amber-500/10 border-amber-500/30'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap text-xs font-mono">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-black text-[10px] uppercase tracking-wider shrink-0 ${
+                        filter === 'catchup'
+                          ? 'bg-emerald-500 text-black'
+                          : mode === 'world'
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-amber-500 text-black'
+                      }`}
+                    >
+                      <Zap className="w-3 h-3 fill-current" />
+                      <span>SINCE YOUR LAST VISIT ({catchUpDigest.elapsedLabel})</span>
+                    </span>
+                    <span className="text-[var(--ink)] font-bold">
+                      {catchUpDigest.newCount} New Dispatches • {catchUpDigest.developingCount} Major Developing Stories
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setFilter(prev => (prev === 'catchup' ? 'all' : 'catchup'))}
+                      className={`px-3 py-1 rounded-lg font-mono text-[11px] font-black flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                        filter === 'catchup'
+                          ? 'bg-emerald-500 text-black shadow-sm'
+                          : 'bg-[var(--surface-solid)] border border-[var(--border)] hover:border-emerald-400 text-[var(--ink)]'
+                      }`}
+                      title="Filter feed to the top multi-source developing stories since your last check-in"
+                    >
+                      <Zap className="w-3 h-3 text-emerald-400 fill-current" />
+                      <span>{filter === 'catchup' ? 'SHOW ALL STORIES' : 'CATCH ME UP (60S)'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleMarkCaughtUp();
+                        setCatchUpDismissed(true);
+                      }}
+                      className="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] hover:border-emerald-500/50 text-[var(--ink-muted)] hover:text-emerald-400 font-mono text-[10.5px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                      title="Mark all as caught up and sync watermark"
+                    >
+                      <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                      <span className="hidden md:inline">MARK CAUGHT UP</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (filter === 'catchup') setFilter('all');
+                        setCatchUpDismissed(true);
+                      }}
+                      aria-label="Dismiss Catch Me Up banner"
+                      className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                      title="Dismiss banner"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </motion.section>
+            )}
+        </AnimatePresence>
+
+        {/* Feature 6A: Inline Personal "MY DESK" Custom Keyword & Ticker Watchlist Manager */}
         <AnimatePresence initial={false}>
           {filter === 'radar' && (
             <motion.section
@@ -2087,14 +2311,14 @@ export default function App() {
               transition={{ duration: 0.2 }}
               className="overflow-hidden"
             >
-              <div className="rounded-2xl border border-cyan-500/35 bg-[var(--surface-solid)] p-3.5 sm:p-4 space-y-3 shadow-md">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2">
+              <div className="rounded-2xl border border-cyan-500/35 bg-[var(--surface-solid)] p-3.5 sm:p-4 space-y-3 shadow-md overflow-hidden max-w-full">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap min-w-0">
                     <Star className="w-4 h-4 fill-amber-400 text-amber-400 shrink-0" />
-                    <span className="font-display text-base sm:text-lg tracking-wide text-[var(--ink)]">
-                      MY {mode === 'world' ? 'GLOBAL' : 'CRYPTO'} RADAR WATCHLIST
+                    <span className="font-display text-base sm:text-lg tracking-wide text-[var(--ink)] truncate">
+                      MY {mode === 'world' ? 'GLOBAL' : 'CRYPTO'} DESK // KEYWORD & TICKER ALERTS
                     </span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 font-bold">
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 font-bold shrink-0">
                       {radarTerms.length}/12 TRACKED
                     </span>
                   </div>
@@ -2104,14 +2328,14 @@ export default function App() {
                       e.preventDefault();
                       if (radarInput.trim()) handleAddRadarTerm(radarInput);
                     }}
-                    className="flex items-center gap-1.5 w-full sm:w-auto"
+                    className="flex items-center gap-1.5 w-full sm:w-auto min-w-0"
                   >
                     <input
                       type="text"
                       value={radarInput}
                       onChange={(e) => setRadarInput(e.target.value)}
-                      placeholder={mode === 'world' ? 'Add ticker or topic (e.g. Fed, Gold, AI)...' : 'Add coin or topic (e.g. XRP, NEAR, ETF)...'}
-                      className="flex-1 sm:w-64 px-3 py-1.5 rounded-lg bg-[var(--bg)] border border-[var(--border)] focus:border-cyan-400 text-xs font-mono text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)]"
+                      placeholder={mode === 'world' ? 'Add keyword or ticker (e.g. Tariffs, AI, SpaceX)...' : 'Add keyword or coin (e.g. Solana, Airdrop, ETF)...'}
+                      className="flex-1 min-w-0 sm:w-72 px-3 py-1.5 rounded-lg bg-[var(--bg)] border border-[var(--border)] focus:border-cyan-400 text-xs font-mono text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)]"
                     />
                     <button
                       type="submit"
@@ -2207,9 +2431,13 @@ export default function App() {
                 ? 'Saved'
                 : filter === 'history'
                   ? 'Recently Read'
-                  : mode === 'world'
-                    ? 'Global'
-                    : 'Crypto'}{' '}
+                  : filter === 'catchup'
+                    ? 'Catch-Up Developing'
+                    : filter === 'radar'
+                      ? 'My Desk'
+                      : mode === 'world'
+                        ? 'Global'
+                        : 'Crypto'}{' '}
               Dispatches
             </span>
 
@@ -2623,8 +2851,8 @@ export default function App() {
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             className={`fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none max-w-md px-4 w-full ${
               audioPlayer.isActive
-                ? 'bottom-[calc(132px+env(safe-area-inset-bottom,0px))]'
-                : 'bottom-[calc(74px+env(safe-area-inset-bottom,0px))]'
+                ? 'bottom-[calc(88px+env(safe-area-inset-bottom,0px))]'
+                : 'bottom-[calc(24px+env(safe-area-inset-bottom,0px))]'
             }`}
           >
             <div className="px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-[var(--surface-solid)]/95 text-emerald-500 dark:text-emerald-400 font-mono text-xs shadow-2xl backdrop-blur-md flex items-center gap-2 text-center justify-center">
@@ -2634,33 +2862,6 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Bottom Fixed Ticker Strip: LiveCoinWatch in Crypto Mode, Global Stock Tape in World Mode */}
-      <div 
-        id="tickers" 
-        className={`fixed bottom-0 left-0 right-0 z-90 border-t border-[var(--border)] shadow-2xl pb-[env(safe-area-inset-bottom,0px)] transition-colors duration-300 ${
-          isDark || mode === 'crypto' ? 'bg-[#060608]' : 'bg-[#ffffff]'
-        }`}
-      >
-        {/* Crypto Mode: LiveCoinWatch Crypto Marquee */}
-        <div className={mode === 'crypto' ? 'block' : 'hidden'}>
-          <div 
-            className="livecoinwatch-widget-5" 
-            lcw-base="USD" 
-            lcw-color-tx="#abb8c3" 
-            lcw-marquee-1="coins" 
-            lcw-marquee-2="movers" 
-            lcw-marquee-items="15"
-          ></div>
-        </div>
-
-        {/* World News Mode: Global Stock Market & Indices Ticker */}
-        {mode === 'world' && (
-          <div>
-            <StockTickerTape isDark={isDark} marketQuotes={marketQuotes} />
-          </div>
-        )}
-      </div>
     </div>
   );
 }

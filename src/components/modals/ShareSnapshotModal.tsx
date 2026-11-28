@@ -420,8 +420,18 @@ export function ShareSnapshotModal({
     document.body.removeChild(a);
   };
 
+  const buildStoryDeepLink = () => {
+    const artMode = article.mode || mode;
+    const base =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : 'https://hattynews.org/';
+    return `${base}?mode=${artMode}&story=${encodeURIComponent(article.id)}&q=${encodeURIComponent(article.title.slice(0, 42))}`;
+  };
+
   const handleCopyShareText = () => {
-    const shareText = `🚨 ${article.title} (via ${article.src})\n\nLive Terminal Coverage: https://hattynews.org`;
+    const deepLink = buildStoryDeepLink();
+    const shareText = `🚨 ${article.title} (via ${article.src})\n\nLive Terminal Coverage: ${deepLink}`;
     try {
       navigator.clipboard.writeText(shareText);
       setCopiedText(true);
@@ -430,8 +440,9 @@ export function ShareSnapshotModal({
   };
 
   const handleShareX = () => {
+    const deepLink = buildStoryDeepLink();
     const text = `🚨 ${article.title} (via ${article.src})\n\nReal-time coverage on Hatty's News Terminal:`;
-    const shareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent('https://hattynews.org')}`;
+    const shareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(deepLink)}`;
     window.open(shareUrl, '_blank', 'noopener,noreferrer');
   };
 

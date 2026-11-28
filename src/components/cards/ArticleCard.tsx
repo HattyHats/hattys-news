@@ -1,4 +1,4 @@
-import React, { memo, useMemo } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import {
   Clock,
   Bookmark,
@@ -16,11 +16,13 @@ import {
   EyeOff,
   Eye,
   Zap,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { Article, AppMode, DashboardSettings } from '../../types';
 import { CardImage } from './CardImage';
 import { detectAssetsInArticle, detectStoryImpact, getOutletBadge, isGlobalBlindspot } from '../../utils/classifier';
-import { getBrokeFirstInfo } from '../../utils/clustering';
+import { getBrokeFirstInfo, getCoverageVelocityInfo, buildArticleTakeaways } from '../../utils/clustering';
 import { formatTimeAgo } from '../../utils/formatters';
 import { CRYPTO_CATEGORIES, WORLD_CATEGORIES } from '../../config/feeds';
 import { computeStoryPulse, PulseVote } from '../../utils/communityPulse';
@@ -117,6 +119,19 @@ export const ArticleCard = memo(function ArticleCard({
     [article, cardMode, userVote, relatedSources.length]
   );
 
+  // Feature 4B: Coverage Velocity Meter across independent outlets & regional desks
+  const coverageVelocity = useMemo(
+    () => getCoverageVelocityInfo(article, relatedSources),
+    [article, relatedSources]
+  );
+
+  // Feature 5: Inline 3-Bullet TL;DR Quick Expand State
+  const [showInlineTldr, setShowInlineTldr] = useState(false);
+  const inlineTakeaways = useMemo(
+    () => (showInlineTldr ? buildArticleTakeaways(article, relatedSources, cardMode, marketQuotes) : []),
+    [showInlineTldr, article, relatedSources, cardMode, marketQuotes]
+  );
+
   const shouldDimRead = isRead && (dashboardSettings.dimReadArticles ?? true) && !isFocused;
 
   return (
@@ -138,27 +153,32 @@ export const ArticleCard = memo(function ArticleCard({
       >
         <CardImage article={article} mode={cardMode} priority={idx < 4} />
         
-        {/* Category + Hero Overlay Badges (Single Clean Row) */}
-        <div className="absolute top-2.5 left-2.5 right-20 flex items-center gap-1.5 flex-nowrap overflow-hidden pointer-events-none">
-          {isHero && (
+        {/* Feature 3B: Strict 2-Badge Image Overlay Limit (Primary Category/Lead + 1 Top Priority Signal Badge) */}
+        <div className="absolute top-2.5 left-2.5 right-24 flex items-center gap-1.5 flex-nowrap overflow-hidden pointer-events-none">
+          {isHero ? (
             <span className="px-2 py-0.5 rounded text-[10px] font-mono font-black tracking-wider uppercase bg-[var(--accent)] text-white shadow-lg flex items-center gap-1 shrink-0">
               <Flame className="w-3 h-3 fill-white" />
               LEAD
             </span>
-          )}
-          <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase bg-black/80 shrink-0 ${badgeClass}`}>
-            {categoryConfig.label}
-          </span>
-          {storyImpact && (
-            <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black tracking-wider uppercase bg-black/80 border truncate ${storyImpact.badgeClass}`}>
-              {storyImpact.label}
+          ) : (
+            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold tracking-wider uppercase bg-black/80 shrink-0 ${badgeClass}`}>
+              {categoryConfig.label}
             </span>
           )}
-          {isFocused && (
+          {isFocused ? (
             <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-black tracking-wider uppercase bg-[var(--accent)] text-white shadow-md shrink-0">
               ⏎ READ
             </span>
-          )}
+          ) : storyImpact ? (
+            <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black tracking-wider uppercase bg-black/80 border truncate ${storyImpact.badgeClass}`}>
+              {storyImpact.label}
+            </span>
+          ) : blindspot ? (
+            <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-black tracking-wider uppercase bg-black/85 text-amber-400 border border-amber-500/40 flex items-center gap-1 shrink-0">
+              <Eye className="w-2.5 h-2.5" />
+              <span>BLINDSPOT</span>
+            </span>
+          ) : null}
         </div>
 
         {/* Top-right Action Buttons (Bookmark, Snapshot & Copy Link — shown on hover on desktop) */}
@@ -199,7 +219,7 @@ export const ArticleCard = memo(function ArticleCard({
 
       <div className="cb">
         <div>
-          {/* Source & Date line with Feature 5: Regional Flag Badge + One-Tap Pin/Mute Outlet Controls */}
+          {/* Source & Date line with Feature 3B: Ultra-Clean 2-Badge Limit (Outlet + max 1 status pill; Pin/Mute tucked on hover) */}
           <div className="flex items-center justify-between text-[11px] font-mono text-[var(--ink-muted)] mb-1.5 gap-1">
             <div className="flex items-center gap-1 min-w-0">
               <span className={`font-bold tracking-wide flex items-center gap-1.5 min-w-0 ${cardMode === 'world' ? 'text-blue-500 dark:text-blue-400' : 'text-[var(--accent)]'}`}>
@@ -207,27 +227,24 @@ export const ArticleCard = memo(function ArticleCard({
                 <span className="truncate">{outlet.name.toUpperCase()}</span>
               </span>
 
-              {isPinnedSource && (
+              {isPinnedSource ? (
                 <span
                   className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8.5px] font-mono font-black bg-amber-500/15 text-amber-400 border border-amber-500/35 shrink-0"
                   title={`${article.src} is pinned to the top of your recency brackets`}
                 >
-                  PINNED
+                  ★ PINNED
                 </span>
-              )}
-
-              {blindspot && (
+              ) : brokeFirst?.isCurrentArticle ? (
                 <span
                   className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8.5px] font-mono font-black bg-amber-500/15 text-amber-500 dark:text-amber-300 border border-amber-500/35 shrink-0"
-                  title="Global Blindspot: International dispatch with zero US domestic media coverage"
+                  title={`${outlet.name} broke this story first among matched wires`}
                 >
-                  <Eye className="w-2.5 h-2.5" />
-                  <span>BLINDSPOT</span>
+                  ⚡ BROKE 1ST
                 </span>
-              )}
+              ) : null}
 
               {(onTogglePinSource || onMuteSource) && (
-                <div className="inline-flex items-center gap-0.5 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0 ml-0.5">
+                <div className="inline-flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0 ml-0.5">
                   {onTogglePinSource && (
                     <button
                       type="button"
@@ -341,32 +358,78 @@ export const ArticleCard = memo(function ArticleCard({
         </div>
 
         <div className="mt-auto">
-          {/* Streamlined 1-Line Multi-Outlet Consensus Bar (only shown when verified across multiple outlets) */}
-          {relatedSources.length > 0 && (
+          {/* Feature 5: Expandable Inline 3-Bullet TL;DR Summary Box */}
+          {showInlineTldr && inlineTakeaways.length > 0 && (
+            <div
+              className={`mb-2.5 p-2.5 rounded-xl border text-[11px] leading-relaxed space-y-1.5 ${
+                isDark
+                  ? 'bg-black/35 border-[var(--accent)]/35 text-slate-200'
+                  : 'bg-slate-50 border-[var(--accent)]/30 text-slate-800'
+              }`}
+            >
+              <div className="flex items-center justify-between text-[9.5px] font-mono font-black uppercase tracking-wider text-[var(--accent)] pb-1 border-b border-[var(--border)]/60">
+                <span className="flex items-center gap-1">
+                  <Zap className="w-3 h-3 fill-current" />
+                  <span>10-SECOND KEY TAKEAWAYS</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowInlineTldr(false)}
+                  className="text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                >
+                  HIDE
+                </button>
+              </div>
+              <ul className="space-y-1 list-none pl-0">
+                {inlineTakeaways.map((bullet, bIdx) => (
+                  <li key={bIdx} className="flex items-start gap-1.5">
+                    <span className="text-[var(--accent)] font-mono font-black text-[10px] mt-0.5">•</span>
+                    <span className="line-clamp-2">{bullet}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Feature 4B: Visual Coverage Velocity Meter & 1-Line Multi-Outlet Consensus Bar */}
+          {relatedSources.length > 0 && coverageVelocity && (
             <div
               className={`px-2 py-1.5 rounded-lg border mb-2.5 flex items-center justify-between gap-1.5 transition-all ${
                 isDark ? 'bg-emerald-950/20 border-emerald-500/30' : 'bg-emerald-50/80 border-emerald-300'
               }`}
-              title={`Also reported by: ${relatedSources.map(r => r.src).join(', ')}`}
+              title={`Coverage Velocity: ${coverageVelocity.outletCount} outlets across ${coverageVelocity.regionCount} desks (${relatedSources.map(r => r.src).join(', ')})`}
             >
               <div className="flex items-center gap-1.5 min-w-0">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span className="text-[10px] font-mono font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-wider shrink-0">
-                  {relatedSources.length + 1} WIRES
+                {/* Visual 5-Bar Coverage Velocity Meter */}
+                <div
+                  className="inline-flex items-center gap-0.5 shrink-0"
+                  aria-label={`Coverage meter ${coverageVelocity.filledSegments} of ${coverageVelocity.totalSegments}`}
+                >
+                  {Array.from({ length: coverageVelocity.totalSegments }).map((_, sIdx) => (
+                    <span
+                      key={sIdx}
+                      className={`w-1 h-2.5 rounded-xs ${
+                        sIdx < coverageVelocity.filledSegments
+                          ? 'bg-emerald-400'
+                          : isDark
+                            ? 'bg-white/15'
+                            : 'bg-black/15'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <span className="text-[9.5px] font-mono font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-wider truncate">
+                  {coverageVelocity.outletCount} WIRES
+                  {coverageVelocity.regionCount > 1 ? ` • ${coverageVelocity.regionCount} REGIONS` : ''}
                 </span>
-                {brokeFirst && (
+                {brokeFirst && !brokeFirst.isCurrentArticle && (
                   <span
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[8.5px] font-mono font-black uppercase bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/35 truncate"
-                    title={
-                      brokeFirst.isCurrentArticle
-                        ? `${outlet.name} broke this story first among matched wires${brokeFirst.leadMinutes > 0 ? ` (+${brokeFirst.leadMinutes}m ahead)` : ''}`
-                        : `First reported by ${brokeFirst.outlet}${brokeFirst.leadMinutes > 0 ? ` (${brokeFirst.leadMinutes}m earlier)` : ''}`
-                    }
+                    className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[8.5px] font-mono font-black uppercase bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/35 truncate"
+                    title={`First reported by ${brokeFirst.outlet}${brokeFirst.leadMinutes > 0 ? ` (${brokeFirst.leadMinutes}m earlier)` : ''}`}
                   >
                     <Zap className="w-2.5 h-2.5 fill-current shrink-0" />
-                    <span className="truncate">
-                      {brokeFirst.isCurrentArticle ? '1ST' : `1ST: ${brokeFirst.outlet}`}
-                    </span>
+                    <span className="truncate">1ST: {brokeFirst.outlet}</span>
                   </span>
                 )}
               </div>
@@ -397,15 +460,32 @@ export const ArticleCard = memo(function ArticleCard({
             </div>
           )}
 
-          {/* Unified Clean Single-Row Card Footer: Read Dispatch + Compact Sentiment Vote Pill + Source Link */}
+          {/* Unified Clean Single-Row Card Footer: Read Dispatch + Inline TL;DR Toggle + Compact Sentiment Vote Pill + Source Link */}
           <div className="flex items-center gap-1.5 pt-2.5 border-t border-[var(--border)]">
             <button
               type="button"
               onClick={() => onOpenArticle(article)}
-              className="rbtn flex-1 cursor-pointer"
+              className="rbtn flex-1 cursor-pointer !px-2.5"
             >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>READ DISPATCH</span>
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">READ</span>
+            </button>
+
+            {/* Feature 5: 1-Tap Inline 3-Bullet TL;DR Button */}
+            <button
+              type="button"
+              onClick={() => setShowInlineTldr(prev => !prev)}
+              aria-expanded={showInlineTldr}
+              className={`px-2 py-2 rounded-lg border font-mono text-[10px] font-bold flex items-center gap-0.5 transition-all cursor-pointer shrink-0 ${
+                showInlineTldr
+                  ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--accent)] shadow-sm'
+                  : 'border-[var(--border)] bg-black/5 dark:bg-white/[0.04] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--accent)]/40'
+              }`}
+              title="Toggle 3-Bullet 10-Second TL;DR Summary directly on card"
+            >
+              <Zap className="w-3 h-3 text-amber-400 shrink-0" />
+              <span>TL;DR</span>
+              {showInlineTldr ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             </button>
 
             {/* Compact Dual Vote Pill */}

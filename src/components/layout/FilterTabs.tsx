@@ -15,9 +15,41 @@ import {
   Layers,
   X,
   Flame,
+  Pin,
 } from 'lucide-react';
 import { CategoryConfig, AppMode, Article, ViewLayoutMode, WorldRegionId, TrendingTopic } from '../../types';
 import { WORLD_REGIONS } from '../../config/feeds';
+
+export interface PinnedFilterShortcut {
+  key: string;
+  type: 'topic' | 'region' | 'trending';
+  id: string;
+  label: string;
+  icon?: string;
+}
+
+const PINNED_SHORTCUTS_STORAGE_PREFIX = 'hattys_pinned_shortcuts_v1_';
+
+function loadPinnedShortcuts(mode: AppMode): PinnedFilterShortcut[] {
+  try {
+    const raw = localStorage.getItem(`${PINNED_SHORTCUTS_STORAGE_PREFIX}${mode}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.slice(0, 5);
+      }
+    }
+  } catch {}
+  return mode === 'world'
+    ? [
+        { key: 'topic:geopolitics', type: 'topic', id: 'geopolitics', label: 'GEOPOLITICS', icon: '⚔️' },
+        { key: 'region:blindspot', type: 'region', id: 'blindspot', label: 'BLINDSPOT', icon: '👁️' },
+      ]
+    : [
+        { key: 'topic:bitcoin', type: 'topic', id: 'bitcoin', label: 'BITCOIN', icon: '₿' },
+        { key: 'topic:defi', type: 'topic', id: 'defi', label: 'DEFI', icon: '🏦' },
+      ];
+}
 
 interface FilterTabsProps {
   categories: CategoryConfig[];
@@ -75,7 +107,28 @@ export function FilterTabs({
   onPlaySavedQueue,
 }: FilterTabsProps) {
   const [openMenu, setOpenMenu] = useState<'topic' | 'region' | 'trending' | null>(null);
+  const [pinnedShortcuts, setPinnedShortcuts] = useState<PinnedFilterShortcut[]>(() =>
+    loadPinnedShortcuts(mode)
+  );
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setPinnedShortcuts(loadPinnedShortcuts(mode));
+  }, [mode]);
+
+  const togglePinShortcut = (shortcut: PinnedFilterShortcut, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setPinnedShortcuts((prev) => {
+      const exists = prev.some((s) => s.key === shortcut.key);
+      const next = exists
+        ? prev.filter((s) => s.key !== shortcut.key)
+        : [...prev, shortcut].slice(-5);
+      try {
+        localStorage.setItem(`${PINNED_SHORTCUTS_STORAGE_PREFIX}${mode}`, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   // Close dropdown menus when clicking outside or pressing Escape
   useEffect(() => {
@@ -113,7 +166,8 @@ export function FilterTabs({
     activeFilter !== 'radar' &&
     activeFilter !== 'saved' &&
     activeFilter !== 'history' &&
-    activeFilter !== 'new';
+    activeFilter !== 'new' &&
+    activeFilter !== 'catchup';
   const activeTopicCount = categoryCounts[activeCategoryObj.id] ?? categoryCounts.all ?? 0;
 
   const activeRegionObj =
@@ -195,18 +249,13 @@ export function FilterTabs({
                 {categories.map((cat) => {
                   const isSelected = activeFilter === cat.id;
                   const count = categoryCounts[cat.id] ?? 0;
+                  const pinKey = `topic:${cat.id}`;
+                  const isPinned = pinnedShortcuts.some((s) => s.key === pinKey);
 
                   return (
-                    <button
+                    <div
                       key={cat.id}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onClick={() => {
-                        onSetFilter(cat.id);
-                        setOpenMenu(null);
-                      }}
-                      className={`w-full px-3 py-1.5 text-left font-mono text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                      className={`w-full px-3 py-1.5 font-mono text-xs flex items-center justify-between gap-2 transition-colors ${
                         isSelected
                           ? mode === 'world'
                             ? 'bg-blue-500/15 text-blue-400 font-bold'
@@ -214,10 +263,19 @@ export function FilterTabs({
                           : 'text-[var(--ink)] hover:bg-black/5 dark:hover:bg-white/5'
                       }`}
                     >
-                      <span className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          onSetFilter(cat.id);
+                          setOpenMenu(null);
+                        }}
+                        className="flex-1 text-left flex items-center gap-2 min-w-0 cursor-pointer"
+                      >
                         <span className="text-sm shrink-0">{cat.icon}</span>
                         <span className="truncate">{cat.label}</span>
-                      </span>
+                      </button>
                       <span className="flex items-center gap-1.5 shrink-0">
                         <span
                           className={`text-[10px] px-1.5 py-0.5 rounded-full leading-none ${
@@ -230,9 +288,26 @@ export function FilterTabs({
                         >
                           {count}
                         </span>
+                        {cat.id !== 'all' && (
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              togglePinShortcut(
+                                { key: pinKey, type: 'topic', id: cat.id, label: cat.label, icon: cat.icon },
+                                e
+                              )
+                            }
+                            className={`p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer ${
+                              isPinned ? 'text-amber-400' : 'text-[var(--ink-muted)] opacity-60 hover:opacity-100'
+                            }`}
+                            title={isPinned ? `Unpin ${cat.label} from main bar` : `Pin ${cat.label} shortcut to main bar`}
+                          >
+                            <Pin className={`w-3 h-3 ${isPinned ? 'fill-amber-400' : ''}`} />
+                          </button>
+                        )}
                         {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                       </span>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -318,21 +393,16 @@ export function FilterTabs({
                     const isHottest = hottestRegionId === reg.id;
                     const recentCount = regionRecentCounts[reg.id] ?? 0;
                     const count = regionCounts[reg.id] ?? 0;
+                    const pinKey = `region:${reg.id}`;
+                    const isPinned = pinnedShortcuts.some((s) => s.key === pinKey);
 
                     return (
                       <React.Fragment key={reg.id}>
                         {isBlindspot && (
                           <div className="my-1 border-t border-[var(--border)]/60" />
                         )}
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={isSelected}
-                          onClick={() => {
-                            onSetRegion(reg.id);
-                            setOpenMenu(null);
-                          }}
-                          className={`w-full px-3 py-1.5 text-left font-mono text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        <div
+                          className={`w-full px-3 py-1.5 font-mono text-xs flex items-center justify-between gap-2 transition-colors ${
                             isSelected
                               ? isBlindspot
                                 ? 'bg-amber-500/20 text-amber-400 font-bold'
@@ -342,7 +412,19 @@ export function FilterTabs({
                                 : 'text-[var(--ink)] hover:bg-black/5 dark:hover:bg-white/5'
                           }`}
                         >
-                          <div className="min-w-0">
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onClick={() => {
+                              if (['saved', 'history', 'radar', 'catchup'].includes(activeFilter)) {
+                                onSetFilter('all');
+                              }
+                              onSetRegion(reg.id);
+                              setOpenMenu(null);
+                            }}
+                            className="flex-1 text-left min-w-0 cursor-pointer"
+                          >
                             <div className="flex items-center gap-1.5">
                               {isBlindspot ? (
                                 <Eye className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -365,7 +447,7 @@ export function FilterTabs({
                                 International stories with zero US domestic media coverage
                               </p>
                             )}
-                          </div>
+                          </button>
                           <span className="flex items-center gap-1.5 shrink-0">
                             <span
                               className={`text-[10px] px-1.5 py-0.5 rounded-full leading-none ${
@@ -380,9 +462,26 @@ export function FilterTabs({
                             >
                               {count}
                             </span>
+                            {reg.id !== 'all' && (
+                              <button
+                                type="button"
+                                onClick={(e) =>
+                                  togglePinShortcut(
+                                    { key: pinKey, type: 'region', id: reg.id, label: reg.shortLabel, icon: reg.icon },
+                                    e
+                                  )
+                                }
+                                className={`p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer ${
+                                  isPinned ? 'text-amber-400' : 'text-[var(--ink-muted)] opacity-60 hover:opacity-100'
+                                }`}
+                                title={isPinned ? `Unpin ${reg.label} from main bar` : `Pin ${reg.label} shortcut to main bar`}
+                              >
+                                <Pin className={`w-3 h-3 ${isPinned ? 'fill-amber-400' : ''}`} />
+                              </button>
+                            )}
                             {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                           </span>
-                        </button>
+                        </div>
                       </React.Fragment>
                     );
                   })}
@@ -477,24 +576,28 @@ export function FilterTabs({
                   )}
                   {trendingTopics.map((topic, idx) => {
                     const isSelected = activeTrendingObj?.term === topic.term;
+                    const pinKey = `trending:${topic.term}`;
+                    const isPinned = pinnedShortcuts.some((s) => s.key === pinKey);
 
                     return (
-                      <button
+                      <div
                         key={topic.term}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => {
-                          onSelectTrendingTopic(topic.term);
-                          setOpenMenu(null);
-                        }}
-                        className={`w-full px-3 py-1.5 text-left font-mono text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        className={`w-full px-3 py-1.5 font-mono text-xs flex items-center justify-between gap-2 transition-colors ${
                           isSelected
                             ? 'bg-amber-500/20 text-amber-400 font-bold'
                             : 'text-[var(--ink)] hover:bg-black/5 dark:hover:bg-white/5'
                         }`}
                       >
-                        <div className="flex items-center gap-2 min-w-0">
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          onClick={() => {
+                            onSelectTrendingTopic(topic.term);
+                            setOpenMenu(null);
+                          }}
+                          className="flex-1 text-left flex items-center gap-2 min-w-0 cursor-pointer"
+                        >
                           <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 shrink-0">
                             0{idx + 1}
                           </span>
@@ -504,7 +607,7 @@ export function FilterTabs({
                               Spiking across {topic.pubCount} outlets
                             </div>
                           </div>
-                        </div>
+                        </button>
                         <span className="flex items-center gap-1.5 shrink-0">
                           <span
                             className={`text-[10px] px-1.5 py-0.5 rounded-full leading-none ${
@@ -515,9 +618,24 @@ export function FilterTabs({
                           >
                             {topic.count}
                           </span>
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              togglePinShortcut(
+                                { key: pinKey, type: 'trending', id: topic.term, label: topic.label.toUpperCase(), icon: '🔥' },
+                                e
+                              )
+                            }
+                            className={`p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer ${
+                              isPinned ? 'text-amber-400' : 'text-[var(--ink-muted)] opacity-60 hover:opacity-100'
+                            }`}
+                            title={isPinned ? `Unpin ${topic.label} from main bar` : `Pin ${topic.label} shortcut to main bar`}
+                          >
+                            <Pin className={`w-3 h-3 ${isPinned ? 'fill-amber-400' : ''}`} />
+                          </button>
                           {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                         </span>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -526,7 +644,46 @@ export function FilterTabs({
           </div>
         )}
 
-        {/* 4. MY RADAR Custom Watchlist Pill */}
+        {/* Feature 6B: 1-Tap Pinned Filter Shortcut Pills (Pin any Topic, Region, or Trending item from the dropdowns) */}
+        {pinnedShortcuts.map((shortcut) => {
+          const isShortcutActive =
+            (shortcut.type === 'topic' && activeFilter === shortcut.id) ||
+            (shortcut.type === 'region' && mode === 'world' && activeRegion === shortcut.id) ||
+            (shortcut.type === 'trending' && cleanActiveQuery === shortcut.id.toLowerCase());
+
+          return (
+            <button
+              key={shortcut.key}
+              type="button"
+              onClick={() => {
+                if (shortcut.type === 'topic') {
+                  onSetFilter(isShortcutActive ? 'all' : shortcut.id);
+                } else if (shortcut.type === 'region' && onSetRegion) {
+                  if (['saved', 'history', 'radar', 'catchup'].includes(activeFilter)) {
+                    onSetFilter('all');
+                  }
+                  onSetRegion((isShortcutActive ? 'all' : shortcut.id) as WorldRegionId);
+                } else if (shortcut.type === 'trending' && onSelectTrendingTopic) {
+                  if (['saved', 'history', 'radar', 'catchup'].includes(activeFilter)) {
+                    onSetFilter('all');
+                  }
+                  onSelectTrendingTopic(shortcut.id);
+                }
+              }}
+              className={`fp shrink-0 cursor-pointer !py-1.5 !px-2 !text-[10.5px] flex items-center gap-1 transition-all ${
+                isShortcutActive
+                  ? 'on shadow-sm'
+                  : 'border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-amber-500/40'
+              }`}
+              title={`1-Tap Pinned Shortcut: ${shortcut.label} (pin/unpin inside dropdowns)`}
+            >
+              {shortcut.icon && <span>{shortcut.icon}</span>}
+              <span>{shortcut.label}</span>
+            </button>
+          );
+        })}
+
+        {/* 4. MY DESK Custom Keyword & Ticker Watchlist Pill */}
         <button
           type="button"
           className={`fp shrink-0 cursor-pointer !py-1.5 !px-2 !text-[10.5px] ${
@@ -539,12 +696,12 @@ export function FilterTabs({
           onClick={() => onSetFilter(activeFilter === 'radar' ? 'all' : 'radar')}
           title={
             radarTermsCount > 0
-              ? `View dispatches matching your ${radarTermsCount} My Radar topics`
-              : 'Pin custom coins or keywords to build your My Radar feed'
+              ? `My Desk: View dispatches matching your ${radarTermsCount} custom keywords & tickers`
+              : 'My Desk: Add custom keywords, topics, or tickers to build your personal intelligence desk'
           }
         >
           <Star className={`w-3 h-3 ${radarTermsCount > 0 ? 'fill-amber-400 text-amber-400' : 'text-cyan-400'}`} />
-          <span>RADAR</span>
+          <span>MY DESK</span>
           <span
             className={`text-[9.5px] font-mono px-1 py-0.5 rounded-full leading-none ${
               activeFilter === 'radar'
@@ -592,8 +749,8 @@ export function FilterTabs({
           </span>
         </button>
 
-        {/* Quick 1-Tap Reset Chip when a Topic, Region, or Trending filter is active */}
-        {(isTopicFiltered || isRegionFiltered || Boolean(activeTrendingObj)) && (
+        {/* Quick 1-Tap Reset Chip when a Topic, Region, Trending, or Catch-Up filter is active */}
+        {(isTopicFiltered || isRegionFiltered || Boolean(activeTrendingObj) || activeFilter === 'catchup') && (
           <button
             type="button"
             onClick={() => {

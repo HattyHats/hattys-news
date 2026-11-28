@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Zap,
@@ -14,6 +14,8 @@ import {
   TrendingDown,
   CheckCircle2,
   XCircle,
+  Share2,
+  Check,
 } from 'lucide-react';
 import { Article, AppMode } from '../../types';
 import { formatTimeAgo } from '../../utils/formatters';
@@ -61,6 +63,36 @@ export function MorningBrief({
   const briefQueueLabel = `60S ${mode === 'world' ? 'GLOBAL' : 'CRYPTO'} BRIEF`;
   const isPlayingBrief = audioPlayer.isActive && audioPlayer.sourceLabel === briefQueueLabel;
   const activeBriefTrackId = isPlayingBrief ? audioPlayer.activeTrack?.id : null;
+  const [briefCopied, setBriefCopied] = useState(false);
+
+  const handleShareBrief = () => {
+    if (morningBriefStories.length === 0) return;
+    const topThree = morningBriefStories.slice(0, 3);
+    const header = `⚡ HATTY'S NEWS // 60-SECOND ${mode === 'world' ? 'GLOBAL' : 'CRYPTO'} BRIEF`;
+    const lines = topThree.map(
+      (item, idx) => `${idx + 1}. ${item.article.title} (${item.article.src})`
+    );
+    const shareUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}?mode=${mode}`
+        : 'https://hattysnews.org/';
+    const summaryText = `${header}\n\n${lines.join('\n')}\n\nLive Multi-Wire Intelligence: ${shareUrl}`;
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(summaryText).catch(() => {});
+      } else {
+        const el = document.createElement('textarea');
+        el.value = summaryText;
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+      }
+    } catch {}
+    setBriefCopied(true);
+    window.setTimeout(() => setBriefCopied(false), 2400);
+  };
 
   const buildBriefTracks = (): AudioTrack[] => {
     const total = morningBriefStories.length;
@@ -119,7 +151,7 @@ export function MorningBrief({
 
   return (
     <AnimatePresence initial={false}>
-      {showBrief && morningBriefStories.length > 0 && filter !== 'saved' && filter !== 'history' && filter !== 'radar' && !query && (
+      {showBrief && morningBriefStories.length > 0 && filter !== 'saved' && filter !== 'history' && filter !== 'radar' && filter !== 'catchup' && !query && (
         <motion.section
           initial={{ opacity: 0, height: 0, marginBottom: 0 }}
           animate={{ opacity: 1, height: 'auto', marginBottom: 16 }}
@@ -201,6 +233,24 @@ export function MorningBrief({
                     </button>
                   </>
                 )}
+
+                <button
+                  type="button"
+                  onClick={handleShareBrief}
+                  className={`text-[11px] font-mono px-2.5 py-1 rounded-lg border transition-all flex items-center gap-1.5 font-bold cursor-pointer active:scale-95 ${
+                    briefCopied
+                      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50'
+                      : 'bg-[var(--bg)] border-[var(--border)] text-[var(--ink)] hover:border-[var(--accent)]/50'
+                  }`}
+                  title="Copy 3-story Daily Brief summary + link to share with friends"
+                >
+                  {briefCopied ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  )}
+                  <span>{briefCopied ? 'BRIEF COPIED' : 'SHARE BRIEF'}</span>
+                </button>
 
                 <button
                   type="button"

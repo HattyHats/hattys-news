@@ -1,7 +1,50 @@
 import { Article, AppMode, TrendingTopic } from '../types';
 import { getPublisherRoot, extractHeadlineKeywords } from './textCleaner';
-import { getOutletBadge, detectAssetsInArticle, detectStoryImpact, isGlobalBlindspot } from './classifier';
+import { getOutletBadge, detectAssetsInArticle, detectStoryImpact, isGlobalBlindspot, detectArticleRegions } from './classifier';
 import { WORLD_REGIONS, CRYPTO_CATEGORIES, WORLD_CATEGORIES } from '../config/feeds';
+import { analyzeSignalQuality, scoreArticleSignalRank } from './signalFilter';
+
+export interface CoverageVelocityInfo {
+  outletCount: number;
+  regionCount: number;
+  filledSegments: number;
+  totalSegments: number;
+  tierLabel: 'GLOBAL SURGE' | 'HIGH VELOCITY' | 'MULTI-WIRE';
+}
+
+export function getCoverageVelocityInfo(article: Article, related: Article[]): CoverageVelocityInfo | null {
+  if (!related || related.length === 0) return null;
+  const all = [article, ...related];
+  const outletCount = all.length;
+  const regions = new Set<string>();
+  for (const a of all) {
+    const badge = getOutletBadge(a.src);
+    if (badge.worldRegion && badge.worldRegion !== 'all') {
+      regions.add(badge.worldRegion);
+    } else if (badge.region) {
+      regions.add(badge.region);
+    }
+    const artRegions = a.regions && a.regions.length > 0
+      ? a.regions
+      : detectArticleRegions(a.title, a.snippet, a.src);
+    for (const r of artRegions) {
+      if (r !== 'all' && r !== 'global-wires') regions.add(r);
+    }
+  }
+  const regionCount = Math.max(1, Math.min(outletCount, regions.size || 1));
+  const totalSegments = 5;
+  const filledSegments = Math.min(totalSegments, outletCount);
+  const tierLabel =
+    outletCount >= 4 ? 'GLOBAL SURGE' : outletCount >= 3 ? 'HIGH VELOCITY' : 'MULTI-WIRE';
+
+  return {
+    outletCount,
+    regionCount,
+    filledSegments,
+    totalSegments,
+    tierLabel,
+  };
+}
 
 export interface BrokeFirstInfo {
   outlet: string;
@@ -41,7 +84,7 @@ export function interleaveArticlesByDiversity(
   pinnedSources: string[] = [],
   rotationSeed = 0
 ): Article[] {
-  if (articles.length <= 2) return articles;
+  if (articles.length <= 1) return articles;
 
   const pinnedSet = new Set(pinnedSources.map(s => s.toLowerCase()));
   const now = Date.now();
@@ -65,19 +108,33 @@ export function interleaveArticlesByDiversity(
 
     const pinnedInBucket: Article[] = [];
     const regularInBucket: Article[] = [];
+    const clickbaitInBucket: Article[] = [];
 
     for (const art of bucket) {
       if (pinnedSet.has(art.src.toLowerCase())) {
         pinnedInBucket.push(art);
+      } else if (analyzeSignalQuality(art).isClickbait) {
+        // Feature 4: Automatically demote clickbait, price-prediction fluff, and listicles to the bottom of each recency bracket
+        clickbaitInBucket.push(art);
       } else {
         regularInBucket.push(art);
       }
     }
 
+    // Sort regular articles within the bucket slightly by signal quality when timestamps are close (within 20 mins)
+    regularInBucket.sort((a, b) => {
+      const timeDiff = Math.abs(b.date.getTime() - a.date.getTime());
+      if (timeDiff <= 20 * 60 * 1000) {
+        const rankDiff = scoreArticleSignalRank(b) - scoreArticleSignalRank(a);
+        if (rankDiff !== 0) return rankDiff;
+      }
+      return b.date.getTime() - a.date.getTime();
+    });
+
     // Add pinned articles first in chronological order
     result.push(...pinnedInBucket);
 
-    // Group remaining by publisher root for round-robin diversity
+    // Group remaining hard-news dispatches by publisher root for round-robin diversity
     const pubQueues = new Map<string, Article[]>();
     for (const art of regularInBucket) {
       const root = getPublisherRoot(art.src);
@@ -106,6 +163,9 @@ export function interleaveArticlesByDiversity(
         }
       }
     }
+
+    // Append demoted clickbait/fluff at the bottom of the recency bracket
+    result.push(...clickbaitInBucket);
   });
 
   return result;

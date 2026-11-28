@@ -6,6 +6,7 @@ interface CommoditiesTickerProps {
   marketQuotes?: Record<string, { price: number; change24h: number; formatted: string }>;
   activeQuery?: string;
   onSelectSymbol?: (symbol: string) => void;
+  externalTab?: 'commodities' | 'stocks';
 }
 
 function getFilterSymbolForAsset(item: CommodityItem): string {
@@ -17,8 +18,10 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
   marketQuotes,
   activeQuery = '',
   onSelectSymbol,
+  externalTab,
 }: CommoditiesTickerProps) {
-  const [tickerView, setTickerView] = useState<'commodities' | 'stocks'>('commodities');
+  const [internalView, setInternalView] = useState<'commodities' | 'stocks'>('commodities');
+  const tickerView = externalTab || internalView;
   const [commodities, setCommodities] = useState<Record<string, CommodityItem>>(DEFAULT_COMMODITIES);
   const [stocks, setStocks] = useState<Record<string, CommodityItem>>(DEFAULT_STOCKS);
   const baseCommoditiesRef = useRef<Record<string, { price: number; change24h: number }>>({});
@@ -163,33 +166,35 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
 
   return (
     <div className="w-full flex items-center justify-between gap-2 overflow-x-auto no-scrollbar py-1">
-      {/* Switcher Badge: Toggle Between Commodities and Stocks */}
-      <div className="flex items-center gap-1 bg-black/20 p-0.5 rounded-lg border border-[var(--border)] shrink-0 font-mono text-[10px]">
-        <button
-          onClick={() => setTickerView('commodities')}
-          className={`px-2 py-0.5 rounded font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-            tickerView === 'commodities'
-              ? 'bg-amber-500/20 text-amber-500 border border-amber-500/40 shadow-sm'
-              : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-          }`}
-          title="Show Live Commodities & Energy"
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${tickerView === 'commodities' ? 'bg-amber-500' : 'bg-gray-400'} shrink-0`} />
-          COMMODITIES
-        </button>
-        <button
-          onClick={() => setTickerView('stocks')}
-          className={`px-2 py-0.5 rounded font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-            tickerView === 'stocks'
-              ? 'bg-blue-500/20 text-blue-500 border border-blue-500/40 shadow-sm'
-              : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-          }`}
-          title="Show Live Stocks & Indices"
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${tickerView === 'stocks' ? 'bg-blue-500' : 'bg-gray-400'} shrink-0`} />
-          STOCKS
-        </button>
-      </div>
+      {/* Switcher Badge: Only shown when not controlled by unified parent bar */}
+      {!externalTab && (
+        <div className="flex items-center gap-1 bg-black/20 p-0.5 rounded-lg border border-[var(--border)] shrink-0 font-mono text-[10px]">
+          <button
+            onClick={() => setInternalView('commodities')}
+            className={`px-2 py-0.5 rounded font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              tickerView === 'commodities'
+                ? 'bg-amber-500/20 text-amber-500 border border-amber-500/40 shadow-sm'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            }`}
+            title="Show Live Commodities & Energy"
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${tickerView === 'commodities' ? 'bg-amber-500' : 'bg-gray-400'} shrink-0`} />
+            COMMODITIES
+          </button>
+          <button
+            onClick={() => setInternalView('stocks')}
+            className={`px-2 py-0.5 rounded font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              tickerView === 'stocks'
+                ? 'bg-blue-500/20 text-blue-500 border border-blue-500/40 shadow-sm'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            }`}
+            title="Show Live Stocks & Indices"
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${tickerView === 'stocks' ? 'bg-blue-500' : 'bg-gray-400'} shrink-0`} />
+            STOCKS
+          </button>
+        </div>
+      )}
 
       {/* Stream of Live Assets with Flash Indicators (Clickable to Filter News) */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
