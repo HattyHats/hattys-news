@@ -123,6 +123,7 @@ import { BackToTop } from './components/common/BackToTop';
 import { AudioMiniPlayer } from './components/common/AudioMiniPlayer';
 import { CatalystCountdownPill } from './components/common/CatalystCountdownPill';
 import { LiveTicker } from './components/tickers/LiveTicker';
+import { StockTickerTape } from './components/tickers/StockTickerTape';
 import { CommoditiesTicker } from './components/tickers/CommoditiesTicker';
 import { DoomsdayModal } from './components/modals/DoomsdayModal';
 import { CatalystCalendarModal } from './components/modals/CatalystCalendarModal';
@@ -155,9 +156,6 @@ export default function App() {
   articlesRef.current = articles;
   const [filter, setFilter] = useState(initialUrlParams.topic || 'all');
   const [activeRegion, setActiveRegion] = useState<WorldRegionId>('all');
-  const [tickerTab, setTickerTab] = useState<'crypto' | 'stocks' | 'commodities'>(
-    initialUrlParams.mode === 'world' ? 'stocks' : 'crypto'
-  );
   const [catchUpDismissed, setCatchUpDismissed] = useState(false);
   const pendingDeepLinkRef = useRef<{ story: string; q: string } | null>(
     initialUrlParams.story || initialUrlParams.q
@@ -1262,7 +1260,6 @@ export default function App() {
     setArticles(restored);
     setLoading(restored.length === 0);
     setMode(newMode);
-    setTickerTab(newMode === 'world' ? 'stocks' : 'crypto');
     setFilter('all');
     setActiveRegion('all');
     setQuery('');
@@ -1917,6 +1914,19 @@ export default function App() {
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
   }, []);
 
+  // LiveCoinWatch bottom widget loader
+  useEffect(() => {
+    const script = document.createElement('script');
+    script.src = 'https://www.livecoinwatch.com/static/lcw-widget.js';
+    script.defer = true;
+    document.body.appendChild(script);
+    return () => {
+      try {
+        document.body.removeChild(script);
+      } catch {}
+    };
+  }, []);
+
   return (
     <div className="min-h-screen text-[var(--ink)]">
       {/* Sentiment & Threat Modals */}
@@ -2052,67 +2062,22 @@ export default function App() {
           onOpenNotifications={() => setShowNotificationModal(true)}
         />
 
-        {/* Feature 3A: Single Unified Market Bar with Quick Tabs ([CRYPTO | STOCKS | COMMODITIES]) */}
+        {/* Dedicated Top Ticker Strip (Stays Stuck with Header on Scroll — Clickable Pills Filter Feed!) */}
         <div id="top-sub-bar" className="relative z-10 py-1 px-3 sm:px-4 bg-[var(--bg2)] border-b border-[var(--border)]">
           <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
-            {/* Quick Market Track Switcher Pill */}
-            <div className="flex items-center gap-0.5 bg-black/20 dark:bg-white/[0.04] p-0.5 rounded-lg border border-[var(--border)] shrink-0 font-mono text-[10px]">
-              <button
-                type="button"
-                onClick={() => setTickerTab('crypto')}
-                className={`px-2 py-0.5 rounded font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                  tickerTab === 'crypto'
-                    ? 'bg-red-500/20 text-red-400 border border-red-500/40 shadow-sm'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
-                title="Show Live Crypto Prices"
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${tickerTab === 'crypto' ? 'bg-red-500' : 'bg-gray-400'} shrink-0`} />
-                <span>CRYPTO</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTickerTab('stocks')}
-                className={`px-2 py-0.5 rounded font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                  tickerTab === 'stocks'
-                    ? 'bg-blue-500/20 text-blue-400 border border-blue-500/40 shadow-sm'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
-                title="Show Live Stocks & Global Macro Indices"
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${tickerTab === 'stocks' ? 'bg-blue-500' : 'bg-gray-400'} shrink-0`} />
-                <span>STOCKS</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTickerTab('commodities')}
-                className={`px-2 py-0.5 rounded font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                  tickerTab === 'commodities'
-                    ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40 shadow-sm'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
-                title="Show Live Commodities & Energy"
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${tickerTab === 'commodities' ? 'bg-amber-500' : 'bg-gray-400'} shrink-0`} />
-                <span className="hidden xs:inline">COMMODITIES</span>
-                <span className="xs:hidden">CMDTY</span>
-              </button>
-            </div>
-
             <div className="flex-1 min-w-0 overflow-hidden">
-              <div className={tickerTab === 'crypto' ? 'block' : 'hidden'}>
+              <div className={mode === 'crypto' ? 'block' : 'hidden'}>
                 <LiveTicker
                   activeQuery={query}
                   onSelectSymbol={handleTickerSelectSymbol}
                   onBatchPriceTick={handleBatchPriceTick}
                 />
               </div>
-              {tickerTab !== 'crypto' && (
+              {mode === 'world' && (
                 <CommoditiesTicker
                   marketQuotes={marketQuotes}
                   activeQuery={query}
                   onSelectSymbol={handleTickerSelectSymbol}
-                  externalTab={tickerTab}
                 />
               )}
             </div>
@@ -2851,8 +2816,8 @@ export default function App() {
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             className={`fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none max-w-md px-4 w-full ${
               audioPlayer.isActive
-                ? 'bottom-[calc(88px+env(safe-area-inset-bottom,0px))]'
-                : 'bottom-[calc(24px+env(safe-area-inset-bottom,0px))]'
+                ? 'bottom-[calc(132px+env(safe-area-inset-bottom,0px))]'
+                : 'bottom-[calc(74px+env(safe-area-inset-bottom,0px))]'
             }`}
           >
             <div className="px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-[var(--surface-solid)]/95 text-emerald-500 dark:text-emerald-400 font-mono text-xs shadow-2xl backdrop-blur-md flex items-center gap-2 text-center justify-center">
@@ -2862,6 +2827,33 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Bottom Fixed Ticker Strip: LiveCoinWatch in Crypto Mode, Global Stock Tape in World Mode */}
+      <div 
+        id="tickers" 
+        className={`fixed bottom-0 left-0 right-0 z-90 border-t border-[var(--border)] shadow-2xl pb-[env(safe-area-inset-bottom,0px)] transition-colors duration-300 ${
+          isDark || mode === 'crypto' ? 'bg-[#060608]' : 'bg-[#ffffff]'
+        }`}
+      >
+        {/* Crypto Mode: LiveCoinWatch Crypto Marquee */}
+        <div className={mode === 'crypto' ? 'block' : 'hidden'}>
+          <div 
+            className="livecoinwatch-widget-5" 
+            lcw-base="USD" 
+            lcw-color-tx="#abb8c3" 
+            lcw-marquee-1="coins" 
+            lcw-marquee-2="movers" 
+            lcw-marquee-items="15"
+          ></div>
+        </div>
+
+        {/* World News Mode: Global Stock Market & Indices Ticker */}
+        {mode === 'world' && (
+          <div>
+            <StockTickerTape isDark={isDark} marketQuotes={marketQuotes} />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
