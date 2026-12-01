@@ -98,7 +98,22 @@ function parseXmlFeed(xmlText) {
       .trim();
 
     const enclosureUrl = getAttr(block, 'enclosure', 'url');
-    const mediaContentUrl = getAttr(block, 'media:content', 'url');
+    const mediaContentMatches = [];
+    const mediaTagRegex = /<media:content\b([^>]*)\/?>/gi;
+    let mediaMatch;
+    while ((mediaMatch = mediaTagRegex.exec(block)) !== null) {
+      const attrs = mediaMatch[1];
+      const urlM = attrs.match(/\burl=["']([^"']+)["']/i);
+      if (urlM && urlM[1]) {
+        const widthM = attrs.match(/\bwidth=["'](\d+)["']/i);
+        mediaContentMatches.push({
+          $: {
+            url: decodeEntities(urlM[1]),
+            ...(widthM ? { width: widthM[1] } : {})
+          }
+        });
+      }
+    }
     const mediaThumbnailUrl = getAttr(block, 'media:thumbnail', 'url');
 
     const parsedDate = pubDate ? new Date(pubDate) : null;
@@ -120,8 +135,8 @@ function parseXmlFeed(xmlText) {
     if (enclosureUrl) {
       item.enclosure = { url: enclosureUrl };
     }
-    if (mediaContentUrl) {
-      item['media:content'] = [{ $: { url: mediaContentUrl } }];
+    if (mediaContentMatches.length > 0) {
+      item['media:content'] = mediaContentMatches;
     }
     if (mediaThumbnailUrl) {
       item['media:thumbnail'] = { $: { url: mediaThumbnailUrl } };
