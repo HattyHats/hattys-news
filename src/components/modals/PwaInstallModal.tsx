@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Share2, Smartphone, Download } from 'lucide-react';
 
@@ -17,6 +17,9 @@ export function PwaInstallModal({
   deferredPrompt,
   onInstalled
 }: PwaInstallModalProps) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!isOpen) return;
     const originalOverflow = document.body.style.overflow;
@@ -24,7 +27,7 @@ export function PwaInstallModal({
     document.body.style.overflow = 'hidden';
     document.body.style.touchAction = 'none';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
 
@@ -33,7 +36,7 @@ export function PwaInstallModal({
       document.body.style.touchAction = originalTouchAction;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

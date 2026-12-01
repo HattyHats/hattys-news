@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion } from 'motion/react';
 import { X, Calendar, Clock, Copy, Check, Radio } from 'lucide-react';
 import { AppMode } from '../../types';
@@ -17,6 +17,8 @@ export function CatalystCalendarModal({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const events = useMemo(() => getUpcomingCatalysts(), []);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   // Lock background webpage scroll & allow Escape close while modal is active
   useEffect(() => {
@@ -26,7 +28,7 @@ export function CatalystCalendarModal({
     document.body.style.overflow = 'hidden';
     document.body.style.touchAction = 'none';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
 
@@ -35,7 +37,7 @@ export function CatalystCalendarModal({
       document.body.style.touchAction = originalTouchAction;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   // High-precision 1-second live countdown ticker
   useEffect(() => {

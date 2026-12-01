@@ -171,18 +171,52 @@ export function interleaveArticlesByDiversity(
   return result;
 }
 
+const CLUSTER_GENERIC_WORDS = new Set([
+  'fund', 'funds', 'token', 'tokens', 'coin', 'coins', 'million', 'billion', 'trillion',
+  'launch', 'launches', 'launched', 'trading', 'trade', 'trades', 'company', 'companies',
+  'firm', 'firms', 'asset', 'assets', 'digital', 'investment', 'investor', 'investors',
+  'percent', 'rally', 'rallies', 'surge', 'surges', 'drop', 'drops', 'falls', 'rises',
+  'gains', 'losses', 'stalls', 'rebound', 'rebounds', 'slips', 'slides', 'jumps', 'soars',
+  'fears', 'boost', 'pushes', 'pulls', 'eyes', 'faces', 'hits', 'nears', 'warns', 'seeks',
+  'turns', 'keeps', 'holds', 'backs', 'taps', 'adds', 'cuts', 'sets', 'gets', 'wins', 'loses',
+  'stock', 'stocks', 'share', 'shares', 'government', 'officials', 'state', 'states',
+  'people', 'country', 'countries', 'talks', 'deal', 'deals', 'plan', 'plans', 'court',
+  'police', 'reports', 'group', 'chief', 'leader', 'leaders', 'major', 'record', 'high',
+  'down', 'back', 'ahead', 'next', 'shows', 'moves', 'said', 'bill', 'bank', 'banks',
+  'global', 'world', 'market', 'markets', 'crypto', 'blockchain', 'industry', 'finance',
+  'past', 'thin', 'amid', 'after', 'over', 'into', 'from', 'with', 'that', 'this',
+  'week', 'weeks', 'days', 'hours', 'month', 'months', 'year', 'years', 'daily', 'weekly',
+]);
+
+// High-frequency asset/network names that appear across dozens of unrelated stories in a single day;
+// they count as context, NOT as event-identifying matches by themselves.
+const CLUSTER_BROAD_TOPICS = new Set([
+  'bitcoin', 'ethereum', 'ether', 'solana', 'ripple', 'xrpl', 'dogecoin', 'cardano',
+  'binance', 'coinbase', 'tether', 'stablecoin', 'stablecoins', 'altcoin', 'altcoins',
+  'defi', 'etfs', 'trump', 'biden', 'china', 'russia', 'ukraine', 'israel', 'iran',
+  'europe', 'america', 'united', 'president', 'minister', 'federal', 'reserve',
+]);
+
 export function computeArticleClusters(articles: Article[]): Map<string, Article[]> {
   const map = new Map<string, Article[]>();
-  const tokenized = articles.map(a => ({
-    article: a,
-    pubRoot: getPublisherRoot(a.src),
-    tokens: new Set(extractHeadlineKeywords(a.title)),
-    time: a.date.getTime()
-  }));
+  const tokenized = articles.map(a => {
+    const allFiltered = extractHeadlineKeywords(a.title).filter(
+      w => !CLUSTER_GENERIC_WORDS.has(w)
+    );
+    const eventTokens = new Set(allFiltered.filter(w => !CLUSTER_BROAD_TOPICS.has(w)));
+    const broadTokens = new Set(allFiltered.filter(w => CLUSTER_BROAD_TOPICS.has(w)));
+    return {
+      article: a,
+      pubRoot: getPublisherRoot(a.src),
+      eventTokens,
+      broadTokens,
+      time: a.date.getTime(),
+    };
+  });
 
   for (let i = 0; i < tokenized.length; i++) {
     const itemA = tokenized[i];
-    if (itemA.tokens.size < 2) continue;
+    if (itemA.eventTokens.size === 0) continue;
     const related: Article[] = [];
     const seenPublishers = new Set<string>([itemA.pubRoot]);
 
@@ -190,17 +224,32 @@ export function computeArticleClusters(articles: Article[]): Map<string, Article
       if (i === j) continue;
       const itemB = tokenized[j];
       if (seenPublishers.has(itemB.pubRoot)) continue;
-      if (Math.abs(itemA.time - itemB.time) > 48 * 3600 * 1000) continue;
+      if (Math.abs(itemA.time - itemB.time) > 36 * 3600 * 1000) continue;
 
-      let shared = 0;
-      for (const tok of itemA.tokens) {
-        if (itemB.tokens.has(tok)) shared++;
+      let eventShared = 0;
+      let strongEventShared = 0;
+      for (const tok of itemA.eventTokens) {
+        if (itemB.eventTokens.has(tok)) {
+          eventShared++;
+          if (tok.length >= 5) strongEventShared++;
+        }
       }
 
-      if (shared >= 2) {
+      let broadShared = 0;
+      for (const tok of itemA.broadTokens) {
+        if (itemB.broadTokens.has(tok)) broadShared++;
+      }
+
+      // Require >= 2 distinct event-specific keywords (with >= 1 strong 5+ char keyword),
+      // OR >= 1 distinctive 6+ char event keyword paired with >= 2 shared broad entities (e.g. "Israel" + "Hezbollah" + "Lebanon").
+      const isStrongEventMatch =
+        (eventShared >= 2 && strongEventShared >= 1) ||
+        (eventShared >= 1 && broadShared >= 2 && Array.from(itemA.eventTokens).some(t => t.length >= 6 && itemB.eventTokens.has(t)));
+
+      if (isStrongEventMatch) {
         seenPublishers.add(itemB.pubRoot);
         related.push(itemB.article);
-        if (related.length >= 4) break;
+        if (related.length >= 5) break;
       }
     }
 
@@ -210,6 +259,68 @@ export function computeArticleClusters(articles: Article[]): Map<string, Article
   }
 
   return map;
+}
+
+/**
+ * Techmeme-Style Story Deduplication ("Clustered Feed"):
+ * Keeps 1 authoritative lead card per story cluster and folds direct matching outlet coverage cleanly
+ * into its relatedSources list (cutting visual repetition without transitive false merges).
+ */
+export function deduplicateClusteredArticles(
+  articles: Article[],
+  clusterMap: Map<string, Article[]>
+): {
+  deduped: Article[];
+  hiddenDuplicateCount: number;
+  groupedClusterMap: Map<string, Article[]>;
+} {
+  if (articles.length <= 1) {
+    return { deduped: articles, hiddenDuplicateCount: 0, groupedClusterMap: clusterMap };
+  }
+
+  const articleById = new Map<string, Article>();
+  for (const a of articles) articleById.set(a.id, a);
+
+  const absorbedIds = new Set<string>();
+  const deduped: Article[] = [];
+  const groupedClusterMap = new Map<string, Article[]>();
+
+  for (const art of articles) {
+    if (absorbedIds.has(art.id)) continue;
+
+    // Only merge direct cluster matches for this lead article (no transitive 1-hop drift!)
+    const directRelated = clusterMap.get(art.id) || [];
+    const mergedMap = new Map<string, Article>();
+    const seenPubRoots = new Set<string>([getPublisherRoot(art.src)]);
+
+    for (const rel of directRelated) {
+      if (rel.id === art.id || absorbedIds.has(rel.id)) continue;
+      const pubRoot = getPublisherRoot(rel.src);
+      if (seenPubRoots.has(pubRoot)) {
+        if (articleById.has(rel.id)) absorbedIds.add(rel.id);
+        continue;
+      }
+      seenPubRoots.add(pubRoot);
+      mergedMap.set(rel.id, rel);
+      absorbedIds.add(rel.id);
+    }
+
+    absorbedIds.add(art.id);
+    deduped.push(art);
+
+    const finalRelated = Array.from(mergedMap.values()).sort(
+      (a, b) => b.date.getTime() - a.date.getTime()
+    );
+    if (finalRelated.length > 0) {
+      groupedClusterMap.set(art.id, finalRelated);
+    }
+  }
+
+  return {
+    deduped,
+    hiddenDuplicateCount: Math.max(0, articles.length - deduped.length),
+    groupedClusterMap,
+  };
 }
 
 const CURATED_TRENDING_ENTITIES: Record<AppMode, { label: string; term: string; regex: RegExp }[]> = {

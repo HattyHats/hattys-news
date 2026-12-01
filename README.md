@@ -24,8 +24,8 @@ It's designed to feel like a professional trading tool, focusing on speed, reada
 - **Marquee Ticker**: A real-time price ticker powered by LiveCoinWatch, keeping you updated on the top coins and biggest movers without leaving the page.
 
 ### 🎨 Premium Design & UX
-- **Terminal Aesthetic**: A dark, high-contrast UI inspired by professional financial terminals.
-- **Custom Splash Screen**: Features a custom `newsworld.gif` background for a unique branding experience.
+- **Terminal Aesthetic**: A dark/light high-contrast UI inspired by professional financial terminals with a Front Page Lead + Developing Wire layout.
+- **Full-Story Clean Reader & Multi-Wire Diff**: On-demand clean reader (`/api/extract`) and side-by-side Framing & Omission comparison across corroborating outlets.
 - **Hatty's Network**: A built-in dropdown menu connecting you to the broader Hatty ecosystem (Learn With Hatty, Token-Tokens, etc.).
 - **Responsive & Fast**: Built with React 19 and Vite for lightning-fast performance across all devices.
 

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   BellRing,
@@ -32,7 +32,7 @@ import { ASSET_DEFINITIONS } from './config/assets';
 import { getEditorialPhoto } from './config/photos';
 import { cleanWireTitle, cleanWireSnippet, getPublisherRoot, safeParseDate, extractReadableBody } from './utils/textCleaner';
 import { classifyArticle, detectArticleRegions, isGlobalBlindspot, isCryptoRelevantArticle } from './utils/classifier';
-import { computeArticleClusters, interleaveArticlesByDiversity, extractTrendingTopics } from './utils/clustering';
+import { computeArticleClusters, deduplicateClusteredArticles, interleaveArticlesByDiversity, extractTrendingTopics } from './utils/clustering';
 import { fetchUsgsEarthquakeWire, fetchHackerNewsFlashWire } from './utils/flashWires';
 import { loadCachedArticlesForMode, saveArticlesCache } from './utils/storage';
 import { getUpcomingCatalysts } from './utils/formatters';
@@ -49,6 +49,14 @@ import {
   PulseVote,
 } from './utils/communityPulse';
 import {
+  fetchDailyCallCrowd,
+  postDailyCallCrowd,
+  fetchPulseBatch,
+  postPulseVote,
+  DailyCallCrowdData,
+  LiveVoteTally,
+} from './utils/communityApi';
+import {
   CRYPTO_RADAR_SUGGESTIONS,
   WORLD_RADAR_SUGGESTIONS,
   loadRadarTerms,
@@ -61,6 +69,7 @@ import {
   resolveDueDailyCalls,
   submitDailyCall,
   computeDailyCallStats,
+  getLocalDateStr,
   DailyCallRecord,
 } from './utils/dailyCall';
 import { analyzeSignalQuality } from './utils/signalFilter';
@@ -111,13 +120,13 @@ function pickFeedThumbnail(item: any): string {
   return '';
 }
 
-// Modular Components
+// Modular Components (Core above-the-fold eagerly loaded; heavy drawers/modals/views code-split on demand)
 import { Header } from './components/layout/Header';
 import { MorningBrief } from './components/layout/MorningBrief';
 import { FilterTabs } from './components/layout/FilterTabs';
+import { FrontPageHero } from './components/layout/FrontPageHero';
 import { ArticleCard } from './components/cards/ArticleCard';
 import { SponsoredCard } from './components/cards/SponsoredCard';
-import { TerminalWireView } from './components/views/TerminalWireView';
 import { AffizyAdUnit } from './components/ads/AffizyAdUnit';
 import { BackToTop } from './components/common/BackToTop';
 import { AudioMiniPlayer } from './components/common/AudioMiniPlayer';
@@ -125,16 +134,40 @@ import { CatalystCountdownPill } from './components/common/CatalystCountdownPill
 import { LiveTicker } from './components/tickers/LiveTicker';
 import { StockTickerTape } from './components/tickers/StockTickerTape';
 import { CommoditiesTicker } from './components/tickers/CommoditiesTicker';
-import { DoomsdayModal } from './components/modals/DoomsdayModal';
-import { CatalystCalendarModal } from './components/modals/CatalystCalendarModal';
-import { NotificationModal } from './components/modals/NotificationModal';
-import { DashboardSettingsModal } from './components/modals/DashboardSettingsModal';
-import { FearGreedModal } from './components/modals/FearGreedModal';
-import { PwaInstallModal } from './components/modals/PwaInstallModal';
-import { PerspectiveModal } from './components/modals/PerspectiveModal';
-import { ArticleReaderDrawer } from './components/modals/ArticleReaderDrawer';
-import { ShareSnapshotModal } from './components/modals/ShareSnapshotModal';
-import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsModal';
+
+const TerminalWireView = lazy(() =>
+  import('./components/views/TerminalWireView').then(m => ({ default: m.TerminalWireView }))
+);
+const DoomsdayModal = lazy(() =>
+  import('./components/modals/DoomsdayModal').then(m => ({ default: m.DoomsdayModal }))
+);
+const CatalystCalendarModal = lazy(() =>
+  import('./components/modals/CatalystCalendarModal').then(m => ({ default: m.CatalystCalendarModal }))
+);
+const NotificationModal = lazy(() =>
+  import('./components/modals/NotificationModal').then(m => ({ default: m.NotificationModal }))
+);
+const DashboardSettingsModal = lazy(() =>
+  import('./components/modals/DashboardSettingsModal').then(m => ({ default: m.DashboardSettingsModal }))
+);
+const FearGreedModal = lazy(() =>
+  import('./components/modals/FearGreedModal').then(m => ({ default: m.FearGreedModal }))
+);
+const PwaInstallModal = lazy(() =>
+  import('./components/modals/PwaInstallModal').then(m => ({ default: m.PwaInstallModal }))
+);
+const PerspectiveModal = lazy(() =>
+  import('./components/modals/PerspectiveModal').then(m => ({ default: m.PerspectiveModal }))
+);
+const ArticleReaderDrawer = lazy(() =>
+  import('./components/modals/ArticleReaderDrawer').then(m => ({ default: m.ArticleReaderDrawer }))
+);
+const ShareSnapshotModal = lazy(() =>
+  import('./components/modals/ShareSnapshotModal').then(m => ({ default: m.ShareSnapshotModal }))
+);
+const KeyboardShortcutsModal = lazy(() =>
+  import('./components/modals/KeyboardShortcutsModal').then(m => ({ default: m.KeyboardShortcutsModal }))
+);
 
 export default function App() {
   const initialUrlParams = useMemo(() => {
@@ -217,6 +250,13 @@ export default function App() {
 
   // In-App Terminal Reader Drawer State
   const [readerArticle, setReaderArticle] = useState<Article | null>(null);
+  const [hasOpenedReader, setHasOpenedReader] = useState(false);
+
+  useEffect(() => {
+    if (readerArticle && !hasOpenedReader) {
+      setHasOpenedReader(true);
+    }
+  }, [readerArticle, hasOpenedReader]);
 
   // Feature 5: Terminal Snapshot Share Card Modal State
   const [snapshotArticle, setSnapshotArticle] = useState<Article | null>(null);
@@ -228,14 +268,40 @@ export default function App() {
   // Feature 1: Daily Terminal Streak State
   const [dailyStreak, setDailyStreak] = useState<DailyStreakState>(() => loadAndSyncDailyStreak());
 
-  // Feature 3: Community Sentiment Pulse Votes
+  // Feature 3 + Feature 9: Community Sentiment Pulse Votes + Live Cross-User Crowd Tallies
   const [pulseVotes, setPulseVotes] = useState<Record<string, PulseVote>>(() => loadUserPulseVotes());
+  const pulseVotesRef = useRef(pulseVotes);
+  pulseVotesRef.current = pulseVotes;
+  const [livePulseCounts, setLivePulseCounts] = useState<Record<string, LiveVoteTally>>({});
+  const inFlightPulseVotesRef = useRef<Set<string>>(new Set());
 
   const handleVotePulse = useCallback((articleId: string, vote: PulseVote) => {
-    setPulseVotes(prev => {
-      const nextVote = prev[articleId] === vote ? null : vote;
-      return saveUserPulseVote(articleId, nextVote, prev);
+    const prevVote = pulseVotesRef.current[articleId] || null;
+    const nextVote: PulseVote | null = prevVote === vote ? null : vote;
+
+    setPulseVotes(prev => saveUserPulseVote(articleId, nextVote, prev));
+    inFlightPulseVotesRef.current.add(articleId);
+
+    // Optimistically update live crowd counts & persist to /api/community (Netlify Blobs in prod)
+    setLivePulseCounts(prev => {
+      const cur = prev[articleId] || { up: 0, down: 0 };
+      const next = { up: cur.up, down: cur.down };
+      if (prevVote === 'up' && next.up > 0) next.up -= 1;
+      if (prevVote === 'down' && next.down > 0) next.down -= 1;
+      if (nextVote === 'up') next.up += 1;
+      if (nextVote === 'down') next.down += 1;
+      return { ...prev, [articleId]: next };
     });
+
+    postPulseVote(articleId, prevVote, nextVote)
+      .then(synced => {
+        if (synced) {
+          setLivePulseCounts(prev => ({ ...prev, [articleId]: synced }));
+        }
+      })
+      .finally(() => {
+        inFlightPulseVotesRef.current.delete(articleId);
+      });
   }, []);
 
   const handleOpenSnapshot = useCallback((article: Article) => {
@@ -246,7 +312,7 @@ export default function App() {
   const audioPlayer = useTerminalAudioPlayer();
 
   // Feature 1: Personal "MY RADAR" Watchlist State
-  const [radarTerms, setRadarTerms] = useState<string[]>(() => loadRadarTerms('crypto'));
+  const [radarTerms, setRadarTerms] = useState<string[]>(() => loadRadarTerms(initialUrlParams.mode));
   const [radarInput, setRadarInput] = useState('');
 
   useEffect(() => {
@@ -282,6 +348,45 @@ export default function App() {
     });
   }, []);
 
+  // Feature 3 (Upgrade): Techmeme-Style "Group Duplicate Stories" Toggle (ON by default)
+  const [groupDuplicates, setGroupDuplicates] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('hattys_group_duplicates_v1');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleGroupDuplicates = useCallback(() => {
+    setGroupDuplicates(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('hattys_group_duplicates_v1', next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  // Feature 8: Personal Radar Push Alerts ("Alert Only on My Desk Keywords")
+  const [radarOnlyAlerts, setRadarOnlyAlerts] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('hattys_radar_only_alerts_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleRadarOnlyAlerts = useCallback(() => {
+    setRadarOnlyAlerts(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('hattys_radar_only_alerts_v1', next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  }, []);
+
   // Feature 4: "Signal Only" Anti-Clickbait Filter Toggle
   const [signalOnly, setSignalOnly] = useState<boolean>(() => {
     try {
@@ -301,9 +406,24 @@ export default function App() {
     });
   }, []);
 
-  // Feature 2: Daily 24h Market Call + Live Win-Rate State
+  // Feature 2 + Feature 9: Daily 24h Market Call + Live Cross-User Crowd Score
   const [liveSyncedSymbols, setLiveSyncedSymbols] = useState<Set<string>>(() => new Set());
   const [dailyCalls, setDailyCalls] = useState<DailyCallRecord[]>(() => loadDailyCalls());
+  const [dailyCallCrowd, setDailyCallCrowd] = useState<DailyCallCrowdData | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDailyCallCrowd(null);
+    const today = getLocalDateStr();
+    fetchDailyCallCrowd(mode, today).then(data => {
+      if (!cancelled && data) {
+        setDailyCallCrowd(data);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
 
   // Notifications State
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
@@ -370,6 +490,11 @@ export default function App() {
 
   const savedIds = useMemo(() => new Set(savedArticles.map(a => a.id)), [savedArticles]);
 
+  const modeSavedArticles = useMemo(
+    () => savedArticles.filter(a => !a.mode || a.mode === mode),
+    [savedArticles, mode]
+  );
+
   const toggleSaveArticle = useCallback((article: Article) => {
     setSavedArticles(prev => {
       const exists = prev.some(item => item.id === article.id);
@@ -424,7 +549,7 @@ export default function App() {
   );
 
   // Feature 1: Track "Since You Last Checked" Watermark Timestamp per Mode
-  const [lastVisitTime, setLastVisitTime] = useState<number>(() => loadLastCaughtUpTimestamp('crypto'));
+  const [lastVisitTime, setLastVisitTime] = useState<number>(() => loadLastCaughtUpTimestamp(initialUrlParams.mode));
 
   useEffect(() => {
     setLastVisitTime(loadLastCaughtUpTimestamp(mode));
@@ -439,8 +564,9 @@ export default function App() {
     saveCaughtUpTimestamp(mode, watermark);
     setLastVisitTime(watermark);
     setDailyStreak(markDailyStreakCaughtUp());
-    setFilter(prev => (prev === 'new' ? 'all' : prev));
-    setRefreshToast({ message: '✓ All caught up! Watermark synced to latest wire.', active: false });
+    setFilter(prev => (prev === 'new' || prev === 'catchup' ? 'all' : prev));
+    setCatchUpDismissed(true);
+    setRefreshToast({ message: '✓ All caught up! Returned to full live wire.', active: false });
     if (refreshToastTimerRef.current) window.clearTimeout(refreshToastTimerRef.current);
     refreshToastTimerRef.current = window.setTimeout(() => setRefreshToast(null), 2600);
   }, [mode]);
@@ -737,7 +863,35 @@ export default function App() {
       const quote = marketQuotes[sym];
       if (!quote || !quote.price) return;
 
+      const today = getLocalDateStr();
+      const alreadyCalledToday = dailyCalls.some(c => c.id === `${mode}-${today}`);
       setDailyCalls(prev => submitDailyCall(prev, mode, direction, quote.price));
+
+      if (!alreadyCalledToday) {
+        // Optimistically update live crowd consensus & persist to /api/community (Netlify Blobs in prod)
+        setDailyCallCrowd(prev => {
+          const baseUp = prev?.mode === mode && prev?.day === today ? prev.up : 0;
+          const baseDown = prev?.mode === mode && prev?.day === today ? prev.down : 0;
+          const nextUp = baseUp + (direction === 'up' ? 1 : 0);
+          const nextDown = baseDown + (direction === 'down' ? 1 : 0);
+          const total = nextUp + nextDown;
+          const upPct = total > 0 ? Math.round((nextUp / total) * 100) : 50;
+          return {
+            mode,
+            day: today,
+            up: nextUp,
+            down: nextDown,
+            total,
+            upPct,
+            downPct: 100 - upPct,
+            live: true,
+          };
+        });
+        postDailyCallCrowd(mode, today, direction).then(synced => {
+          if (synced) setDailyCallCrowd(synced);
+        });
+      }
+
       setRefreshToast({
         message: `🎯 Locked ${sym} ${direction === 'up' ? '▲ HIGHER' : '▼ LOWER'} @ ${quote.formatted} — scores tomorrow!`,
         active: false,
@@ -745,7 +899,7 @@ export default function App() {
       if (refreshToastTimerRef.current) window.clearTimeout(refreshToastTimerRef.current);
       refreshToastTimerRef.current = window.setTimeout(() => setRefreshToast(null), 3200);
     },
-    [mode, liveSyncedSymbols, marketQuotes]
+    [mode, liveSyncedSymbols, marketQuotes, dailyCalls]
   );
 
   // Monitor scroll for Back-to-Top Floating Button
@@ -1008,7 +1162,7 @@ export default function App() {
           }
 
           if (extraReserved.length > 0) {
-            capped = [...capped.slice(0, 260 - extraReserved.length), ...extraReserved];
+            capped = [...capped.slice(0, Math.max(0, 260 - extraReserved.length)), ...extraReserved];
           }
         }
 
@@ -1168,21 +1322,67 @@ export default function App() {
       await requestNotificationPermission();
       return;
     }
-    const sample = articles[0];
-    const testTitle = sample ? `🚨 BREAKING [${sample.src}]` : "🚨 HATTY'S NEWS // TEST ALERT";
+    const radarSample =
+      radarOnlyAlerts && radarTerms.length > 0
+        ? articles.find(a => matchesAnyRadarTerm(a, radarTerms))
+        : undefined;
+    const sample = radarSample || articles[0];
+    const matchedTerm =
+      radarSample && radarTerms.length > 0
+        ? radarTerms.find(t => matchesSingleRadarTerm(radarSample, t))
+        : undefined;
+    const testTitle = matchedTerm && sample
+      ? `📡 MY DESK [${matchedTerm.toUpperCase()}] • ${sample.src}`
+      : sample
+        ? `🚨 BREAKING [${sample.src}]`
+        : "🚨 HATTY'S NEWS // TEST ALERT";
     const testBody = sample ? sample.title : "This is a test breaking notification from Hatty's News Terminal.";
     const testUrl = sample ? sample.link : window.location.href;
 
     await triggerNativeNotification(testTitle, testBody, testUrl, 'test-alert-' + Date.now());
-    setNotificationSuccessToast('Test alert dispatched to your device!');
+    setNotificationSuccessToast(
+      matchedTerm
+        ? `Test My Desk alert dispatched for "${matchedTerm.toUpperCase()}"!`
+        : 'Test alert dispatched to your device!'
+    );
     if (notifToastTimerRef.current) window.clearTimeout(notifToastTimerRef.current);
     notifToastTimerRef.current = window.setTimeout(() => setNotificationSuccessToast(null), 3000);
   };
 
-  // Monitor breaking articles for notifications
+  // Monitor breaking articles for notifications (supports Feature 8: "Alert Only on My Desk Keywords")
   useEffect(() => {
     if (!notificationsEnabled || articles.length === 0) return;
     try {
+      if (radarOnlyAlerts) {
+        if (radarTerms.length === 0) return;
+        const freshRadarMatch = articles.find(
+          a =>
+            (!a.mode || a.mode === mode) &&
+            Date.now() - a.date.getTime() < 4 * 3600 * 1000 &&
+            matchesAnyRadarTerm(a, radarTerms)
+        );
+        if (!freshRadarMatch) return;
+
+        const storageKey = `hattys_last_notified_radar_${mode}`;
+        const lastRadarId = localStorage.getItem(storageKey);
+        if (!lastRadarId) {
+          localStorage.setItem(storageKey, freshRadarMatch.id);
+          return;
+        }
+        if (lastRadarId !== freshRadarMatch.id) {
+          localStorage.setItem(storageKey, freshRadarMatch.id);
+          const matchedTerm =
+            radarTerms.find(t => matchesSingleRadarTerm(freshRadarMatch, t)) || 'MY DESK';
+          triggerNativeNotification(
+            `📡 MY DESK [${matchedTerm.toUpperCase()}] • ${freshRadarMatch.src}`,
+            freshRadarMatch.title,
+            freshRadarMatch.link,
+            `radar-${freshRadarMatch.id}`
+          );
+        }
+        return;
+      }
+
       const topStory = articles[0];
       if (!topStory) return;
       const lastNotified = localStorage.getItem('hattys_last_notified_story_id');
@@ -1200,7 +1400,7 @@ export default function App() {
         );
       }
     } catch {}
-  }, [articles, notificationsEnabled, triggerNativeNotification]);
+  }, [articles, notificationsEnabled, radarOnlyAlerts, radarTerms, mode, triggerNativeNotification]);
 
   // Periodic background check for alerts (uses 3-min RSS cache to keep Netlify function usage light)
   useEffect(() => {
@@ -1531,8 +1731,8 @@ export default function App() {
     return counts;
   }, [currentModeArticles, mode]);
 
-  // Filtered articles (strictly topic-isolated + World Region / Global Blindspot + My Radar + Signal Only + Read History)
-  const { filtered, hiddenFluffCount } = useMemo(() => {
+  // Filtered articles (strictly topic-isolated + World Region / Global Blindspot + My Radar + Signal Only + Techmeme-Style Story Deduplication + Read History)
+  const { filtered, hiddenFluffCount, hiddenDuplicateCount, effectiveClusters } = useMemo(() => {
     const baseList =
       filter === 'saved'
         ? savedArticles
@@ -1603,17 +1803,32 @@ export default function App() {
       return true;
     });
 
+    // Feature 3: Techmeme-Style Story Deduplication ("Clustered Feed")
+    if (groupDuplicates && filter !== 'saved' && filter !== 'history') {
+      const { deduped, hiddenDuplicateCount: dupCount, groupedClusterMap } = deduplicateClusteredArticles(
+        signalResult,
+        articleClusters
+      );
+      return {
+        filtered: deduped,
+        hiddenFluffCount: fluffCount,
+        hiddenDuplicateCount: dupCount,
+        effectiveClusters: groupedClusterMap,
+      };
+    }
+
     return {
       filtered: signalResult,
       hiddenFluffCount: fluffCount,
+      hiddenDuplicateCount: 0,
+      effectiveClusters: articleClusters,
     };
-  }, [currentModeArticles, savedArticles, modeReadHistory, filter, activeRegion, articleClusters, query, lastVisitTime, mode, radarTerms, signalOnly, catchUpDigest.developingIds]);
+  }, [currentModeArticles, savedArticles, modeReadHistory, filter, activeRegion, articleClusters, query, lastVisitTime, mode, radarTerms, signalOnly, groupDuplicates, catchUpDigest.developingIds]);
 
   // Play all Saved articles for current mode in persistent Commute Audio Mini-Player
   const handlePlaySavedQueue = useCallback(() => {
-    const modeSaved = savedArticles.filter(a => !a.mode || a.mode === mode);
-    if (modeSaved.length === 0) return;
-    const tracks: AudioTrack[] = modeSaved.slice(0, 15).map((art, i) => ({
+    if (modeSavedArticles.length === 0) return;
+    const tracks: AudioTrack[] = modeSavedArticles.slice(0, 15).map((art, i) => ({
       id: art.id,
       title: art.title,
       src: art.src,
@@ -1621,7 +1836,7 @@ export default function App() {
       article: art,
     }));
     audioPlayer.playQueue(tracks, 0, 'SAVED QUEUE');
-  }, [savedArticles, mode, audioPlayer]);
+  }, [modeSavedArticles, audioPlayer]);
 
   // Progressive Page Render Limit (Pagination to prevent DOM bloat & paint lag)
   const [displayLimit, setDisplayLimit] = useState(24);
@@ -1635,9 +1850,39 @@ export default function App() {
     return filtered.slice(0, displayLimit);
   }, [filtered, displayLimit]);
 
+  // Feature 9: Sync real cross-user Community Pulse tallies for visible articles
+  const visiblePulseKey = useMemo(
+    () => visibleArticles.slice(0, 32).map(a => a.id).join(','),
+    [visibleArticles]
+  );
+
+  useEffect(() => {
+    if (!visiblePulseKey) return;
+    let cancelled = false;
+    const ids = visiblePulseKey.split(',').filter(Boolean);
+    fetchPulseBatch(ids).then(counts => {
+      if (!cancelled && counts && Object.keys(counts).length > 0) {
+        setLivePulseCounts(prev => {
+          const next = { ...prev };
+          for (const [id, tally] of Object.entries(counts)) {
+            if (!inFlightPulseVotesRef.current.has(id)) {
+              next[id] = tally;
+            }
+          }
+          return next;
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [visiblePulseKey]);
+
   const copyTimerRef = useRef<number | null>(null);
   useEffect(() => () => {
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    if (refreshToastTimerRef.current !== null) window.clearTimeout(refreshToastTimerRef.current);
+    if (notifToastTimerRef.current !== null) window.clearTimeout(notifToastTimerRef.current);
   }, []);
 
   // Feature 2A: Copy Shareable Hatty's News Deep-Link (brings friends directly to Hatty's News with the story drawer open!)
@@ -1695,8 +1940,8 @@ export default function App() {
   }, [readerArticle, markArticleAsRead]);
 
   const readerRelated = useMemo(
-    () => (readerArticle ? articleClusters.get(readerArticle.id) || [] : []),
-    [readerArticle, articleClusters]
+    () => (readerArticle ? (effectiveClusters.get(readerArticle.id) || articleClusters.get(readerArticle.id) || []) : []),
+    [readerArticle, effectiveClusters, articleClusters]
   );
 
   const readerIndex = useMemo(
@@ -1929,111 +2174,145 @@ export default function App() {
 
   return (
     <div className="min-h-screen text-[var(--ink)]">
-      {/* Sentiment & Threat Modals */}
-      <FearGreedModal
-        isOpen={showFearGreed}
-        onClose={() => setShowFearGreed(false)}
-        fearGreed={fearGreed}
-        isDark={isDark}
-      />
+      {/* Sentiment & Threat Modals (Lazy-Loaded On Demand) */}
+      <Suspense fallback={null}>
+        {showFearGreed && (
+          <FearGreedModal
+            isOpen={showFearGreed}
+            onClose={() => setShowFearGreed(false)}
+            fearGreed={fearGreed}
+            isDark={isDark}
+          />
+        )}
 
-      <DoomsdayModal 
-        isOpen={showDoomsday} 
-        onClose={() => setShowDoomsday(false)} 
-        isDark={isDark} 
-      />
+        {showDoomsday && (
+          <DoomsdayModal 
+            isOpen={showDoomsday} 
+            onClose={() => setShowDoomsday(false)} 
+            isDark={isDark} 
+          />
+        )}
 
-      <CatalystCalendarModal
-        isOpen={showCatalysts}
-        onClose={() => setShowCatalysts(false)}
-        activeMode={mode}
-      />
+        {showCatalysts && (
+          <CatalystCalendarModal
+            isOpen={showCatalysts}
+            onClose={() => setShowCatalysts(false)}
+            activeMode={mode}
+          />
+        )}
 
-      <NotificationModal
-        isOpen={showNotificationModal}
-        onClose={() => setShowNotificationModal(false)}
-        isEnabled={notificationsEnabled}
-        permission={notificationPermission}
-        onToggle={toggleNotifications}
-        onTest={handleTestNotification}
-      />
+        {showNotificationModal && (
+          <NotificationModal
+            isOpen={showNotificationModal}
+            onClose={() => setShowNotificationModal(false)}
+            isEnabled={notificationsEnabled}
+            permission={notificationPermission}
+            onToggle={toggleNotifications}
+            onTest={handleTestNotification}
+            mode={mode}
+            radarOnlyAlerts={radarOnlyAlerts}
+            onToggleRadarOnlyAlerts={toggleRadarOnlyAlerts}
+            radarTerms={radarTerms}
+            onAddRadarTerm={handleAddRadarTerm}
+            onRemoveRadarTerm={handleRemoveRadarTerm}
+          />
+        )}
 
-      <DashboardSettingsModal
-        isOpen={showDashboardModal}
-        onClose={() => setShowDashboardModal(false)}
-        mode={mode}
-        settings={dashboardSettings}
-        onUpdateSettings={updateDashboardSettings}
-        categoryCounts={categoryCounts}
-        voices={audioPlayer.voices}
-        selectedVoiceUri={audioPlayer.selectedVoiceUri}
-        onChangeVoiceUri={audioPlayer.setVoiceUri}
-      />
+        {showDashboardModal && (
+          <DashboardSettingsModal
+            isOpen={showDashboardModal}
+            onClose={() => setShowDashboardModal(false)}
+            mode={mode}
+            settings={dashboardSettings}
+            onUpdateSettings={updateDashboardSettings}
+            categoryCounts={categoryCounts}
+            voices={audioPlayer.voices}
+            selectedVoiceUri={audioPlayer.selectedVoiceUri}
+            onChangeVoiceUri={audioPlayer.setVoiceUri}
+          />
+        )}
 
-      <PwaInstallModal
-        isOpen={showInstallModal}
-        onClose={() => setShowInstallModal(false)}
-        isIOS={isIOS}
-        deferredPrompt={deferredPrompt}
-        onInstalled={() => setIsInstalled(true)}
-      />
+        {showInstallModal && (
+          <PwaInstallModal
+            isOpen={showInstallModal}
+            onClose={() => setShowInstallModal(false)}
+            isIOS={isIOS}
+            deferredPrompt={deferredPrompt}
+            onInstalled={() => setIsInstalled(true)}
+          />
+        )}
 
-      {/* Feature 5: Terminal Snapshot Share Card Generator Modal */}
-      <ShareSnapshotModal
-        isOpen={Boolean(snapshotArticle)}
-        article={snapshotArticle}
-        mode={mode}
-        marketQuotes={marketQuotes}
-        userVote={snapshotArticle ? pulseVotes[snapshotArticle.id] || null : null}
-        relatedCount={snapshotArticle ? (articleClusters.get(snapshotArticle.id)?.length || 0) : 0}
-        onClose={() => setSnapshotArticle(null)}
-      />
+        {/* Feature 5: Terminal Snapshot Share Card Generator Modal */}
+        {Boolean(snapshotArticle) && (
+          <ShareSnapshotModal
+            isOpen={Boolean(snapshotArticle)}
+            article={snapshotArticle}
+            mode={mode}
+            marketQuotes={marketQuotes}
+            userVote={snapshotArticle ? pulseVotes[snapshotArticle.id] || null : null}
+            relatedCount={
+              snapshotArticle
+                ? ((effectiveClusters.get(snapshotArticle.id) || articleClusters.get(snapshotArticle.id))?.length || 0)
+                : 0
+            }
+            onClose={() => setSnapshotArticle(null)}
+          />
+        )}
 
-      {/* Feature 6: Keyboard Shortcuts Cheat Sheet Modal */}
-      <KeyboardShortcutsModal
-        isOpen={showShortcutsModal}
-        mode={mode}
-        onClose={() => setShowShortcutsModal(false)}
-      />
+        {/* Feature 6: Keyboard Shortcuts Cheat Sheet Modal */}
+        {showShortcutsModal && (
+          <KeyboardShortcutsModal
+            isOpen={showShortcutsModal}
+            mode={mode}
+            onClose={() => setShowShortcutsModal(false)}
+          />
+        )}
 
-      {/* In-App Slide-Over Terminal Reader Drawer */}
-      <ArticleReaderDrawer
-        article={readerArticle}
-        relatedArticles={readerRelated}
-        allModeArticles={currentModeArticles}
-        mode={mode}
-        isDark={isDark}
-        isSaved={readerArticle ? savedIds.has(readerArticle.id) : false}
-        copiedId={copiedId}
-        marketQuotes={marketQuotes}
-        articleIndex={readerIndex}
-        totalCount={filtered.length}
-        userVote={readerArticle ? pulseVotes[readerArticle.id] || null : null}
-        audioPlayer={audioPlayer}
-        onVotePulse={handleVotePulse}
-        onOpenSnapshot={handleOpenSnapshot}
-        onClose={handleCloseReader}
-        onPrevArticle={handlePrevReader}
-        onNextArticle={handleNextReader}
-        onSelectArticle={handleOpenReader}
-        onToggleSave={toggleSaveArticle}
-        onCopyLink={handleCopyLink}
-        onOpenPerspective={handleOpenPerspective}
-        onFilterBySymbol={setQuery}
-      />
+        {/* In-App Slide-Over Terminal Reader Drawer */}
+        {(hasOpenedReader || Boolean(readerArticle)) && (
+          <ArticleReaderDrawer
+            article={readerArticle}
+            relatedArticles={readerRelated}
+            allModeArticles={currentModeArticles}
+            mode={mode}
+            isDark={isDark}
+            isSaved={readerArticle ? savedIds.has(readerArticle.id) : false}
+            copiedId={copiedId}
+            marketQuotes={marketQuotes}
+            articleIndex={readerIndex}
+            totalCount={filtered.length}
+            userVote={readerArticle ? pulseVotes[readerArticle.id] || null : null}
+            liveCrowd={readerArticle ? livePulseCounts[readerArticle.id] || null : null}
+            hasTopOverlay={Boolean(snapshotArticle) || perspectiveModalOpen || showShortcutsModal}
+            audioPlayer={audioPlayer}
+            onVotePulse={handleVotePulse}
+            onOpenSnapshot={handleOpenSnapshot}
+            onClose={handleCloseReader}
+            onPrevArticle={handlePrevReader}
+            onNextArticle={handleNextReader}
+            onSelectArticle={handleOpenReader}
+            onToggleSave={toggleSaveArticle}
+            onCopyLink={handleCopyLink}
+            onOpenPerspective={handleOpenPerspective}
+            onFilterBySymbol={setQuery}
+          />
+        )}
 
-      {/* Perspective Comparator & Developing Story Timeline Modal */}
-      <PerspectiveModal
-        isOpen={perspectiveModalOpen}
-        onClose={() => setPerspectiveModalOpen(false)}
-        primaryArticle={perspectivePrimary}
-        relatedArticles={perspectiveRelated}
-        allModeArticles={currentModeArticles}
-        initialTab={perspectiveInitialTab}
-        onSelectArticle={handleOpenReader}
-        mode={mode}
-        isDark={isDark}
-      />
+        {/* Perspective Comparator & Developing Story Timeline Modal */}
+        {perspectiveModalOpen && (
+          <PerspectiveModal
+            isOpen={perspectiveModalOpen}
+            onClose={() => setPerspectiveModalOpen(false)}
+            primaryArticle={perspectivePrimary}
+            relatedArticles={perspectiveRelated}
+            allModeArticles={currentModeArticles}
+            initialTab={perspectiveInitialTab}
+            onSelectArticle={handleOpenReader}
+            mode={mode}
+            isDark={isDark}
+          />
+        )}
+      </Suspense>
 
       {/* Unified Sticky Header & Live Ticker Bar */}
       <div 
@@ -2069,7 +2348,9 @@ export default function App() {
               <div className={mode === 'crypto' ? 'block' : 'hidden'}>
                 <LiveTicker
                   activeQuery={query}
+                  articles={currentModeArticles}
                   onSelectSymbol={handleTickerSelectSymbol}
+                  onOpenArticle={handleOpenReader}
                   onBatchPriceTick={handleBatchPriceTick}
                 />
               </div>
@@ -2077,7 +2358,9 @@ export default function App() {
                 <CommoditiesTicker
                   marketQuotes={marketQuotes}
                   activeQuery={query}
+                  articles={currentModeArticles}
                   onSelectSymbol={handleTickerSelectSymbol}
+                  onOpenArticle={handleOpenReader}
                 />
               )}
             </div>
@@ -2109,11 +2392,13 @@ export default function App() {
           activeQuery={query}
           radarMatchCount={radarMatchCount}
           radarTermsCount={radarTerms.length}
-          savedArticles={savedArticles}
+          savedArticles={modeSavedArticles}
           readHistoryCount={modeReadHistory.length}
           showBrief={showBrief}
           signalOnly={signalOnly}
           hiddenFluffCount={hiddenFluffCount}
+          groupDuplicates={groupDuplicates}
+          hiddenDuplicateCount={hiddenDuplicateCount}
           mode={mode}
           viewMode={viewMode}
           onSetFilter={setFilter}
@@ -2122,6 +2407,7 @@ export default function App() {
           onToggleBrief={toggleBrief}
           onToggleViewMode={toggleViewMode}
           onToggleSignalOnly={toggleSignalOnly}
+          onToggleGroupDuplicates={toggleGroupDuplicates}
           onPlaySavedQueue={handlePlaySavedQueue}
         />
 
@@ -2147,7 +2433,7 @@ export default function App() {
                     }`}
                   >
                     <Bookmark className="w-3.5 h-3.5" />
-                    <span>SAVED FOR LATER ({savedArticles.filter(a => !a.mode || a.mode === mode).length})</span>
+                    <span>SAVED FOR LATER ({modeSavedArticles.length})</span>
                   </button>
                   <button
                     type="button"
@@ -2178,9 +2464,10 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Feature 1: "Catch Me Up" Banner (What Happened Since Your Last Visit) */}
+        {/* Feature 1 (Decluttered Fold): Only show standalone Catch Me Up banner when Brief is collapsed OR when Catch-Up filter is active */}
         <AnimatePresence initial={false}>
-          {!catchUpDismissed &&
+          {(!showBrief || filter === 'catchup') &&
+            !catchUpDismissed &&
             catchUpDigest.newCount > 0 &&
             filter !== 'saved' &&
             filter !== 'history' &&
@@ -2231,7 +2518,7 @@ export default function App() {
                       }`}
                       title="Filter feed to the top multi-source developing stories since your last check-in"
                     >
-                      <Zap className="w-3 h-3 text-emerald-400 fill-current" />
+                      <Zap className={`w-3 h-3 fill-current ${filter === 'catchup' ? 'text-black' : 'text-emerald-400'}`} />
                       <span>{filter === 'catchup' ? 'SHOW ALL STORIES' : 'CATCH ME UP (60S)'}</span>
                     </button>
 
@@ -2286,6 +2573,33 @@ export default function App() {
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 font-bold shrink-0">
                       {radarTerms.length}/12 TRACKED
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!notificationsEnabled) {
+                          setShowNotificationModal(true);
+                        } else {
+                          toggleRadarOnlyAlerts();
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold border transition-all cursor-pointer shrink-0 ${
+                        notificationsEnabled && radarOnlyAlerts
+                          ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/45'
+                          : 'bg-[var(--bg)] text-[var(--ink-muted)] hover:text-cyan-400 border-[var(--border)] hover:border-cyan-400/50'
+                      }`}
+                      title={
+                        notificationsEnabled && radarOnlyAlerts
+                          ? 'Push alerts are restricted strictly to your My Desk keywords — click to switch back to all breaking alerts'
+                          : 'Activate push alerts exclusively for your My Desk keywords'
+                      }
+                    >
+                      <BellRing className="w-3 h-3" />
+                      <span>
+                        {notificationsEnabled && radarOnlyAlerts
+                          ? 'PUSH ALERTS: MY DESK ONLY ✓'
+                          : 'ALERT ON MY DESK TOPICS'}
+                      </span>
+                    </button>
                   </div>
 
                   <form
@@ -2367,7 +2681,7 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* 60-Second Morning Brief */}
+        {/* 60-Second Morning Brief (Unified header with Daily Streak, Catch Me Up, Mark Caught Up & Live Daily Call Crowd Score) */}
         <MorningBrief
           showBrief={showBrief}
           morningBriefStories={morningBriefStories}
@@ -2378,95 +2692,120 @@ export default function App() {
           savedIds={savedIds}
           audioPlayer={audioPlayer}
           dailyCallStats={dailyCallStats}
+          dailyCallCrowd={dailyCallCrowd}
+          dailyStreak={dailyStreak}
+          catchUpDigest={catchUpDigest}
+          newArticlesCount={newArticlesCount}
           callAssetQuote={marketQuotes[mode === 'world' ? 'SPY' : 'BTC']}
           isCallAssetLive={liveSyncedSymbols.has(mode === 'world' ? 'SPY' : 'BTC')}
           onSubmitDailyCall={handleSubmitDailyCall}
+          onToggleCatchUp={() => {
+            setCatchUpDismissed(false);
+            setFilter(prev => (prev === 'catchup' ? 'all' : 'catchup'));
+          }}
+          onMarkCaughtUp={handleMarkCaughtUp}
           onToggleBrief={toggleBrief}
           onToggleSave={toggleSaveArticle}
           onOpenPerspective={handleOpenPerspective}
           onOpenArticle={handleOpenReader}
         />
 
-        {/* Quiet, Clean Status Utility Bar */}
-        <div className="flex items-center justify-between text-xs font-mono text-[var(--ink-muted)] mb-3.5 px-1 flex-wrap gap-2">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <span>
-              <strong className="text-[var(--ink)]">{filtered.length}</strong>{' '}
-              {filter === 'saved'
-                ? 'Saved'
-                : filter === 'history'
-                  ? 'Recently Read'
-                  : filter === 'catchup'
-                    ? 'Catch-Up Developing'
-                    : filter === 'radar'
-                      ? 'My Desk'
-                      : mode === 'world'
-                        ? 'Global'
-                        : 'Crypto'}{' '}
-              Dispatches
-            </span>
+        {/* Quiet, Clean Status Utility Bar (Deduplicates Streak & Caught Up when already shown inside open 60s Brief) */}
+        {(() => {
+          const briefIsVisibleNow =
+            showBrief &&
+            morningBriefStories.length > 0 &&
+            filter !== 'saved' &&
+            filter !== 'history' &&
+            filter !== 'radar' &&
+            filter !== 'catchup' &&
+            !query;
 
-            <span className="opacity-40">•</span>
-
-            <span
-              className={`font-bold ${
-                wireVelocity.status === 'SURGE'
-                  ? 'text-red-500'
-                  : wireVelocity.status === 'HIGH'
-                    ? 'text-emerald-500 dark:text-emerald-400'
-                    : ''
-              }`}
-              title={`Wire Velocity: ${wireVelocity.count} dispatches/hr (${wireVelocity.status})`}
-            >
-              {wireVelocity.count}/hr
-            </span>
-
-            <span className="opacity-40">•</span>
-
-            <span
-              className="inline-flex items-center gap-1 text-amber-500 dark:text-amber-400 font-bold"
-              title={`Daily Streak: ${dailyStreak.count}d (Best: ${dailyStreak.bestStreak}d)`}
-            >
-              <Flame className="w-3 h-3 fill-amber-400 text-amber-400" />
-              <span>{dailyStreak.count}d Streak</span>
-            </span>
-
-            {newArticlesCount > 0 ? (
-              <>
-                <span className="opacity-40">•</span>
-                <div className="inline-flex items-center gap-1.5 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setFilter(filter === 'new' ? 'all' : 'new')}
-                    className={`font-bold transition-colors cursor-pointer ${
-                      filter === 'new'
-                        ? 'text-emerald-400 underline'
-                        : 'text-emerald-500 dark:text-emerald-400 hover:underline'
-                    }`}
-                    title="Filter feed to unread dispatches since your last check-in"
-                  >
-                    {newArticlesCount} New
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleMarkCaughtUp}
-                    className="px-1.5 py-0.5 rounded border border-[var(--border)] hover:border-emerald-500/50 hover:text-emerald-400 text-[10px] font-bold transition-colors flex items-center gap-1 cursor-pointer"
-                    title="Mark all dispatches as Caught Up (Shortcut: C)"
-                  >
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>Mark Caught Up</span>
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <span className="opacity-40">•</span>
-                <span className="inline-flex items-center gap-1 text-emerald-500 dark:text-emerald-400 font-bold text-[11px]">
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>Caught Up</span>
+          return (
+            <div className="flex items-center justify-between text-xs font-mono text-[var(--ink-muted)] mb-3 px-1 flex-wrap gap-2">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span>
+                  <strong className="text-[var(--ink)]">{filtered.length}</strong>{' '}
+                  {filter === 'saved'
+                    ? 'Saved'
+                    : filter === 'history'
+                      ? 'Recently Read'
+                      : filter === 'catchup'
+                        ? 'Catch-Up Developing'
+                        : filter === 'radar'
+                          ? 'My Desk'
+                          : mode === 'world'
+                            ? 'Global'
+                            : 'Crypto'}{' '}
+                  Dispatches
                 </span>
-              </>
-            )}
+
+                <span className="opacity-40">•</span>
+
+                <span
+                  className={`font-bold ${
+                    wireVelocity.status === 'SURGE'
+                      ? 'text-red-500'
+                      : wireVelocity.status === 'HIGH'
+                        ? 'text-emerald-500 dark:text-emerald-400'
+                        : ''
+                  }`}
+                  title={`Wire Velocity: ${wireVelocity.count} dispatches/hr (${wireVelocity.status})`}
+                >
+                  {wireVelocity.count}/hr
+                </span>
+
+                {!briefIsVisibleNow && (
+                  <>
+                    <span className="opacity-40">•</span>
+                    <span
+                      className="inline-flex items-center gap-1 text-amber-500 dark:text-amber-400 font-bold"
+                      title={`Daily Streak: ${dailyStreak.count}d (Best: ${dailyStreak.bestStreak}d)`}
+                    >
+                      <Flame className="w-3 h-3 fill-amber-400 text-amber-400" />
+                      <span>{dailyStreak.count}d Streak</span>
+                    </span>
+                  </>
+                )}
+
+                {!briefIsVisibleNow && (
+                  newArticlesCount > 0 ? (
+                    <>
+                      <span className="opacity-40">•</span>
+                      <div className="inline-flex items-center gap-1.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setFilter(filter === 'new' ? 'all' : 'new')}
+                          className={`font-bold transition-colors cursor-pointer ${
+                            filter === 'new'
+                              ? 'text-emerald-400 underline'
+                              : 'text-emerald-500 dark:text-emerald-400 hover:underline'
+                          }`}
+                          title="Filter feed to unread dispatches since your last check-in"
+                        >
+                          {newArticlesCount} New
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleMarkCaughtUp}
+                          className="px-1.5 py-0.5 rounded border border-[var(--border)] hover:border-emerald-500/50 hover:text-emerald-400 text-[10px] font-bold transition-colors flex items-center gap-1 cursor-pointer"
+                          title="Mark all dispatches as Caught Up (Shortcut: C)"
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Mark Caught Up</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <span className="opacity-40">•</span>
+                      <span className="inline-flex items-center gap-1 text-emerald-500 dark:text-emerald-400 font-bold text-[11px]">
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>Caught Up</span>
+                      </span>
+                    </>
+                  )
+                )}
 
             {modeReadHistory.length > 0 && (
               <>
@@ -2616,185 +2955,246 @@ export default function App() {
             </button>
           </div>
         </div>
+          );
+        })()}
 
-        {/* Top Sponsored Ad Unit (Affizy Responsive: Desktop = 970x250 Billboard [Zone 1021], Mobile/Tablet = 480x320 [Zone 1007]) */}
-        {isDesktop ? (
-          <AffizyAdUnit zoneId="1021" bannerSize="970x250" maxWidth="max-w-[1020px]" />
-        ) : (
-          <AffizyAdUnit zoneId="1007" bannerSize="480x320" maxWidth="max-w-[540px]" />
-        )}
+        {/* Feature 2: True "Front Page" Newspaper Lead Showcase (60% Lead Hero + 40% Developing Wire) above Affizy Billboard */}
+        {(() => {
+          const showFrontPageHero =
+            !(loading && articles.length === 0) &&
+            viewMode === 'grid' &&
+            filter === 'all' &&
+            activeRegion === 'all' &&
+            !query &&
+            visibleArticles.length >= 6;
 
-        {/* Loading Skeleton state */}
-        {loading && articles.length === 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="card h-[360px] skeleton-shimmer">
-                <div className="w-full h-[180px] bg-white/5" />
-                <div className="p-4 space-y-3">
-                  <div className="w-24 h-3 bg-white/10 rounded" />
-                  <div className="w-full h-4 bg-white/10 rounded" />
-                  <div className="w-3/4 h-4 bg-white/10 rounded" />
-                  <div className="w-28 h-7 bg-white/10 rounded mt-6" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="text-center p-16 border border-dashed border-[var(--border)] rounded-2xl bg-[var(--surface)] my-8">
-            <ShieldAlert className="w-12 h-12 text-[var(--accent)] mx-auto mb-3 opacity-80" />
-            <h2 className="font-display text-[var(--accent)] text-3xl">
-              {filter === 'saved'
-                ? 'NO SAVED STORIES YET'
-                : filter === 'history'
-                  ? 'NO RECENTLY READ STORIES YET'
-                  : filter === 'radar' && radarTerms.length === 0
-                    ? 'YOUR MY RADAR IS EMPTY'
-                    : 'NO MATCHING DISPATCHES'}
-            </h2>
-            <p className="text-[var(--ink-muted)] max-w-md mx-auto my-3 text-sm">
-              {filter === 'saved'
-                ? 'Tap the bookmark icon on any dispatch to save it to your personal Read-Later queue.'
-                : filter === 'history'
-                  ? 'Click any headline to open it in the Terminal Reader Drawer — stories you read will appear here automatically.'
-                  : filter === 'radar' && radarTerms.length === 0
-                    ? 'Add coins, stocks, or keywords in the My Radar bar above (or click Quick Pin) to build your custom live news stream.'
-                    : 'No reports match your current category, Signal Only filter, or search criteria. Try resetting or widening your filter.'}
-            </p>
-            <div className="flex gap-3 justify-center mt-5 flex-wrap">
-              {signalOnly && (
-                <button
-                  onClick={toggleSignalOnly}
-                  className="fp cursor-pointer border-emerald-500/40 text-emerald-400"
-                >
-                  SHOW ALL STORIES (OFF SIGNAL ONLY)
-                </button>
+          return (
+            <>
+              {showFrontPageHero && (
+                <FrontPageHero
+                  leadArticle={visibleArticles[0]}
+                  developingArticles={visibleArticles.slice(1, 6)}
+                  mode={mode}
+                  isDark={isDark}
+                  savedIds={savedIds}
+                  readIds={readIds}
+                  lastVisitTime={lastVisitTime}
+                  copiedId={copiedId}
+                  focusedIdx={focusedIdx}
+                  dashboardSettings={dashboardSettings}
+                  marketQuotes={marketQuotes}
+                  clusterMap={effectiveClusters}
+                  searchQuery={query}
+                  onOpenArticle={handleOpenReader}
+                  onToggleSave={toggleSaveArticle}
+                  onCopyLink={handleCopyLink}
+                  onOpenSnapshot={handleOpenSnapshot}
+                  onOpenPerspective={handleOpenPerspective}
+                  onSetQuery={setQuery}
+                />
               )}
-                <button
-                  onClick={() => { setFilter('all'); setActiveRegion('all'); setQuery(''); }}
-                  className="rbtn cursor-pointer"
-                >
-                  RESET FILTER
-                </button>
-              <button 
-                onClick={() => handleManualRefresh()} 
-                className="fp cursor-pointer"
-              >
-                RE-SYNC FEEDS
-              </button>
-            </div>
-          </div>
-        ) : viewMode === 'wire' ? (
-          <>
-            {/* Feature 2: High-Density Terminal Wire Stream View */}
-            <TerminalWireView
-              articles={visibleArticles}
-              mode={mode}
-              isDark={isDark}
-              savedIds={savedIds}
-              readIds={readIds}
-              copiedId={copiedId}
-              focusedIdx={focusedIdx}
-              pulseVotes={pulseVotes}
-              articleClusters={articleClusters}
-              dashboardSettings={dashboardSettings}
-              marketQuotes={marketQuotes}
-              pinnedSourcesSet={pinnedSourcesSet}
-              showBlindspotBadge={activeRegion === 'blindspot'}
-              onVotePulse={handleVotePulse}
-              onOpenSnapshot={handleOpenSnapshot}
-              onToggleSave={toggleSaveArticle}
-              onCopyLink={handleCopyLink}
-              onOpenPerspective={handleOpenPerspective}
-              onOpenArticle={handleOpenReader}
-              onSetQuery={setQuery}
-              onTogglePinSource={handleTogglePinSource}
-              onMuteSource={handleMuteSource}
-            />
 
-            {/* Load More Dispatches Button */}
-            {filtered.length > displayLimit && (
-              <div className="flex justify-center my-8">
-                <button
-                  onClick={() => setDisplayLimit(prev => prev + 24)}
-                  className="rbtn px-8 py-3 text-xs font-mono tracking-wider cursor-pointer shadow-lg hover:shadow-red-500/15 flex items-center gap-2"
-                >
-                  <span>LOAD MORE DISPATCHES ({filtered.length - displayLimit} REMAINING)</span>
-                  <span className="font-sans text-xs">▼</span>
-                </button>
-              </div>
-            )}
-          </>
-        ) : (
-          /* Article Grid */
-          <>
-            {(() => {
-              const sponsoredCardIndex = visibleArticles.length >= 6 ? 5 : visibleArticles.length - 1;
+              {/* Top Sponsored Ad Unit (Affizy Responsive: Desktop = 970x250 Billboard [Zone 1021], Mobile/Tablet = 480x320 [Zone 1007]) */}
+              {isDesktop ? (
+                <AffizyAdUnit zoneId="1021" bannerSize="970x250" maxWidth="max-w-[1020px]" />
+              ) : (
+                <AffizyAdUnit zoneId="1007" bannerSize="480x320" maxWidth="max-w-[540px]" />
+              )}
 
-              return (
-                <div id="grid" className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${dashboardSettings.cardDensity === 'compact' ? 'gap-3.5' : 'gap-5'}`}>
-                  {visibleArticles.map((a, idx) => {
-                    const isNew = a.date.getTime() > lastVisitTime;
-                    const isSaved = savedIds.has(a.id);
-                    const relatedSources = articleClusters.get(a.id) || EMPTY_RELATED;
-                    // Feature 1: Front-Page Lead Story / Hero Presentation
-                    const isHero = idx === 0 && filter === 'all' && !query;
+              {/* Loading Skeleton state */}
+              {loading && articles.length === 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+                  {Array.from({ length: 8 }).map((_, i) => (
+                    <div key={i} className="card h-[360px] skeleton-shimmer">
+                      <div className="w-full h-[180px] bg-white/5" />
+                      <div className="p-4 space-y-3">
+                        <div className="w-24 h-3 bg-white/10 rounded" />
+                        <div className="w-full h-4 bg-white/10 rounded" />
+                        <div className="w-3/4 h-4 bg-white/10 rounded" />
+                        <div className="w-28 h-7 bg-white/10 rounded mt-6" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : filtered.length === 0 ? (
+                <div className="text-center p-16 border border-dashed border-[var(--border)] rounded-2xl bg-[var(--surface)] my-8">
+                  <ShieldAlert className="w-12 h-12 text-[var(--accent)] mx-auto mb-3 opacity-80" />
+                  <h2 className="font-display text-[var(--accent)] text-3xl">
+                    {filter === 'saved'
+                      ? 'NO SAVED STORIES YET'
+                      : filter === 'history'
+                        ? 'NO RECENTLY READ STORIES YET'
+                        : filter === 'radar' && radarTerms.length === 0
+                          ? 'YOUR MY RADAR IS EMPTY'
+                          : 'NO MATCHING DISPATCHES'}
+                  </h2>
+                  <p className="text-[var(--ink-muted)] max-w-md mx-auto my-3 text-sm">
+                    {filter === 'saved'
+                      ? 'Tap the bookmark icon on any dispatch to save it to your personal Read-Later queue.'
+                      : filter === 'history'
+                        ? 'Click any headline to open it in the Terminal Reader Drawer — stories you read will appear here automatically.'
+                        : filter === 'radar' && radarTerms.length === 0
+                          ? 'Add coins, stocks, or keywords in the My Radar bar above (or click Quick Pin) to build your custom live news stream.'
+                          : 'No reports match your current category, Signal Only filter, or search criteria. Try resetting or widening your filter.'}
+                  </p>
+                  <div className="flex gap-3 justify-center mt-5 flex-wrap">
+                    {signalOnly && (
+                      <button
+                        onClick={toggleSignalOnly}
+                        className="fp cursor-pointer border-emerald-500/40 text-emerald-400"
+                      >
+                        SHOW ALL STORIES (OFF SIGNAL ONLY)
+                      </button>
+                    )}
+                      <button
+                        onClick={() => { setFilter('all'); setActiveRegion('all'); setQuery(''); }}
+                        className="rbtn cursor-pointer"
+                      >
+                        RESET FILTER
+                      </button>
+                    <button 
+                      onClick={() => handleManualRefresh()} 
+                      className="fp cursor-pointer"
+                    >
+                      RE-SYNC FEEDS
+                    </button>
+                  </div>
+                </div>
+              ) : viewMode === 'wire' ? (
+                <>
+                  {/* Feature 2: High-Density Terminal Wire Stream View */}
+                  <Suspense
+                    fallback={
+                      <div className="w-full h-96 rounded-2xl border border-[var(--border)] bg-[var(--surface-solid)] skeleton-shimmer mb-8" />
+                    }
+                  >
+                    <TerminalWireView
+                      articles={visibleArticles}
+                      mode={mode}
+                      isDark={isDark}
+                      savedIds={savedIds}
+                      readIds={readIds}
+                      copiedId={copiedId}
+                      focusedIdx={focusedIdx}
+                      pulseVotes={pulseVotes}
+                      livePulseCounts={livePulseCounts}
+                      articleClusters={effectiveClusters}
+                      dashboardSettings={dashboardSettings}
+                      marketQuotes={marketQuotes}
+                      pinnedSourcesSet={pinnedSourcesSet}
+                      showBlindspotBadge={activeRegion === 'blindspot'}
+                      onVotePulse={handleVotePulse}
+                      onOpenSnapshot={handleOpenSnapshot}
+                      onToggleSave={toggleSaveArticle}
+                      onCopyLink={handleCopyLink}
+                      onOpenPerspective={handleOpenPerspective}
+                      onOpenArticle={handleOpenReader}
+                      onSetQuery={setQuery}
+                      onTogglePinSource={handleTogglePinSource}
+                      onMuteSource={handleMuteSource}
+                    />
+                  </Suspense>
+
+                  {/* Load More Dispatches Button */}
+                  {filtered.length > displayLimit && (
+                    <div className="flex justify-center my-8">
+                      <button
+                        onClick={() => setDisplayLimit(prev => prev + 24)}
+                        className="rbtn px-8 py-3 text-xs font-mono tracking-wider cursor-pointer shadow-lg hover:shadow-red-500/15 flex items-center gap-2"
+                      >
+                        <span>LOAD MORE DISPATCHES ({filtered.length - displayLimit} REMAINING)</span>
+                        <span className="font-sans text-xs">▼</span>
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                /* Article Grid */
+                <>
+                  {(() => {
+                    const gridStartOffset = showFrontPageHero ? 6 : 0;
+                    const gridArticles = showFrontPageHero ? visibleArticles.slice(6) : visibleArticles;
+                    const sponsoredCardIndex =
+                      gridArticles.length >= 4
+                        ? 3
+                        : gridArticles.length > 0
+                          ? gridArticles.length - 1
+                          : -1;
 
                     return (
-                      <React.Fragment key={a.id || idx}>
-                        <ArticleCard
-                          article={a}
-                          mode={mode}
-                          idx={idx}
-                          isDark={isDark}
-                          isSaved={isSaved}
-                          isRead={filter !== 'history' && readIds.has(a.id)}
-                          isNew={isNew}
-                          isHero={isHero}
-                          isFocused={focusedIdx === idx}
-                          isPinnedSource={pinnedSourcesSet.has(a.src.toLowerCase())}
-                          showBlindspotBadge={activeRegion === 'blindspot'}
-                          copiedId={copiedId}
-                          dashboardSettings={dashboardSettings}
-                          marketQuotes={marketQuotes}
-                          relatedSources={relatedSources}
-                          searchQuery={query}
-                          userVote={pulseVotes[a.id] || null}
-                          onVotePulse={handleVotePulse}
-                          onOpenSnapshot={handleOpenSnapshot}
-                          onToggleSave={toggleSaveArticle}
-                          onCopyLink={handleCopyLink}
-                          onSetQuery={setQuery}
-                          onOpenPerspective={handleOpenPerspective}
-                          onOpenArticle={handleOpenReader}
-                          onTogglePinSource={handleTogglePinSource}
-                          onMuteSource={handleMuteSource}
-                        />
+                      <div id="grid" className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${dashboardSettings.cardDensity === 'compact' ? 'gap-3.5' : 'gap-5'}`}>
+                        {gridArticles.map((a, localIdx) => {
+                          const idx = gridStartOffset + localIdx;
+                          const isNew = a.date.getTime() > lastVisitTime;
+                          const isSaved = savedIds.has(a.id);
+                          const relatedSources = effectiveClusters.get(a.id) || EMPTY_RELATED;
+                          const isHero = !showFrontPageHero && idx === 0 && filter === 'all' && !query;
 
-                        {/* In-Feed Sponsored Unit (Affizy Zone 1015 - 300x250) - Molds natively into 1 card slot without breaking grid */}
-                        {idx === sponsoredCardIndex && (
-                          <SponsoredCard key="sponsored-feed-card" idx={idx} />
+                          return (
+                            <React.Fragment key={a.id || idx}>
+                              <ArticleCard
+                                article={a}
+                                mode={mode}
+                                idx={idx}
+                                isDark={isDark}
+                                isSaved={isSaved}
+                                isRead={filter !== 'history' && readIds.has(a.id)}
+                                isNew={isNew}
+                                isHero={isHero}
+                                isFocused={focusedIdx === idx}
+                                isPinnedSource={pinnedSourcesSet.has(a.src.toLowerCase())}
+                                showBlindspotBadge={activeRegion === 'blindspot'}
+                                copiedId={copiedId}
+                                dashboardSettings={dashboardSettings}
+                                marketQuotes={marketQuotes}
+                                relatedSources={relatedSources}
+                                searchQuery={query}
+                                userVote={pulseVotes[a.id] || null}
+                                liveCrowd={livePulseCounts[a.id] || null}
+                                onVotePulse={handleVotePulse}
+                                onOpenSnapshot={handleOpenSnapshot}
+                                onToggleSave={toggleSaveArticle}
+                                onCopyLink={handleCopyLink}
+                                onSetQuery={setQuery}
+                                onOpenPerspective={handleOpenPerspective}
+                                onOpenArticle={handleOpenReader}
+                                onTogglePinSource={handleTogglePinSource}
+                                onMuteSource={handleMuteSource}
+                              />
+
+                              {/* In-Feed Sponsored Unit (Affizy Zone 1015 - 300x250) - Molds natively into 1 card slot without breaking grid */}
+                              {localIdx === sponsoredCardIndex && (
+                                <SponsoredCard key="sponsored-feed-card" idx={idx} />
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
+
+                        {/* Fallback: if Front Page consumed all <= 6 articles, still render Affizy Zone 1015 SponsoredCard */}
+                        {gridArticles.length === 0 && (
+                          <SponsoredCard key="sponsored-feed-card" idx={0} />
                         )}
-                      </React.Fragment>
+                      </div>
                     );
-                  })}
-                </div>
-              );
-            })()}
+                  })()}
 
-            {/* Load More Dispatches Button */}
-            {filtered.length > displayLimit && (
-              <div className="flex justify-center my-8">
-                <button
-                  onClick={() => setDisplayLimit(prev => prev + 24)}
-                  className="rbtn px-8 py-3 text-xs font-mono tracking-wider cursor-pointer shadow-lg hover:shadow-red-500/15 flex items-center gap-2"
-                >
-                  <span>LOAD MORE DISPATCHES ({filtered.length - displayLimit} REMAINING)</span>
-                  <span className="font-sans text-xs">▼</span>
-                </button>
-              </div>
-            )}
-          </>
-        )}
+                  {/* Load More Dispatches Button */}
+                  {filtered.length > displayLimit && (
+                    <div className="flex justify-center my-8">
+                      <button
+                        onClick={() => setDisplayLimit(prev => prev + 24)}
+                        className="rbtn px-8 py-3 text-xs font-mono tracking-wider cursor-pointer shadow-lg hover:shadow-red-500/15 flex items-center gap-2"
+                      >
+                        <span>LOAD MORE DISPATCHES ({filtered.length - displayLimit} REMAINING)</span>
+                        <span className="font-sans text-xs">▼</span>
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          );
+        })()}
       </main>
 
       {/* Persistent Morning Commute Audio Mini-Player */}
@@ -2850,7 +3250,13 @@ export default function App() {
         {/* World News Mode: Global Stock Market & Indices Ticker */}
         {mode === 'world' && (
           <div>
-            <StockTickerTape isDark={isDark} marketQuotes={marketQuotes} />
+            <StockTickerTape
+              isDark={isDark}
+              marketQuotes={marketQuotes}
+              articles={currentModeArticles}
+              onOpenArticle={handleOpenReader}
+              onSelectSymbol={handleTickerSelectSymbol}
+            />
           </div>
         )}
       </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
@@ -19,6 +19,9 @@ import {
   GitCommitHorizontal,
   Eye,
   Zap,
+  Sparkles,
+  Loader2,
+  User,
 } from 'lucide-react';
 import { Article, AppMode } from '../../types';
 import { CardImage } from '../cards/CardImage';
@@ -29,6 +32,26 @@ import { formatTimeAgo } from '../../utils/formatters';
 import { TerminalAudioPlayer } from '../../hooks/useTerminalAudioPlayer';
 import { computeStoryPulse, PulseVote } from '../../utils/communityPulse';
 import { buildStoryTimeline } from '../../utils/storyTimeline';
+
+interface ExtractedCleanStory {
+  paragraphs: string[];
+  fullText: string;
+  byline?: string;
+  image?: string;
+  readingMinutes?: number;
+  wordCount?: number;
+  sourceHost?: string;
+}
+
+const extractedStoryCache = new Map<string, ExtractedCleanStory | null>();
+
+function cacheExtractedStory(url: string, value: ExtractedCleanStory | null) {
+  if (extractedStoryCache.size >= 60 && !extractedStoryCache.has(url)) {
+    const oldest = extractedStoryCache.keys().next().value;
+    if (oldest) extractedStoryCache.delete(oldest);
+  }
+  extractedStoryCache.set(url, value);
+}
 
 interface ArticleReaderDrawerProps {
   article: Article | null;
@@ -42,6 +65,8 @@ interface ArticleReaderDrawerProps {
   articleIndex: number;
   totalCount: number;
   userVote: PulseVote | null;
+  liveCrowd?: { up: number; down: number } | null;
+  hasTopOverlay?: boolean;
   audioPlayer: TerminalAudioPlayer;
   onVotePulse: (articleId: string, vote: PulseVote) => void;
   onOpenSnapshot: (article: Article) => void;
@@ -67,6 +92,8 @@ export function ArticleReaderDrawer({
   articleIndex,
   totalCount,
   userVote,
+  liveCrowd = null,
+  hasTopOverlay = false,
   audioPlayer,
   onVotePulse,
   onOpenSnapshot,
@@ -80,14 +107,79 @@ export function ArticleReaderDrawer({
   onFilterBySymbol,
 }: ArticleReaderDrawerProps) {
   const scrollBodyRef = useRef<HTMLDivElement>(null);
+  const [extractedStory, setExtractedStory] = useState<ExtractedCleanStory | null>(null);
+  const [extractStatus, setExtractStatus] = useState<'idle' | 'loading' | 'done' | 'unavailable'>('idle');
 
   const isSpeaking = Boolean(
     article && audioPlayer.isActive && audioPlayer.activeTrack?.id === article.id
   );
 
+  // Feature 7: On-Demand SSRF-Protected Full-Story Clean Reader (/api/extract)
+  useEffect(() => {
+    if (!article || !article.link || article.link === '#') {
+      setExtractedStory(null);
+      setExtractStatus('idle');
+      return;
+    }
+
+    const rssBody = (article.fullText || article.snippet || '').trim();
+    const rssParas = rssBody ? rssBody.split(/\n{2,}/).filter(Boolean) : [];
+    const needsExtract = rssBody.length < 520 || rssParas.length < 3;
+
+    if (!needsExtract) {
+      setExtractedStory(null);
+      setExtractStatus('idle');
+      return;
+    }
+
+    if (extractedStoryCache.has(article.link)) {
+      const cached = extractedStoryCache.get(article.link) || null;
+      setExtractedStory(cached);
+      setExtractStatus(cached ? 'done' : 'unavailable');
+      return;
+    }
+
+    const controller = new AbortController();
+    setExtractedStory(null);
+    setExtractStatus('loading');
+
+    fetch(`/api/extract?url=${encodeURIComponent(article.link)}`, { signal: controller.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (controller.signal.aborted) return;
+        if (data && data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length > 0) {
+          const clean: ExtractedCleanStory = {
+            paragraphs: data.paragraphs,
+            fullText: data.fullText || data.paragraphs.join('\n\n'),
+            byline: data.byline || '',
+            image: data.image || '',
+            readingMinutes: data.readingMinutes || 2,
+            wordCount: data.wordCount || 0,
+            sourceHost: data.sourceHost || '',
+          };
+          cacheExtractedStory(article.link, clean);
+          setExtractedStory(clean);
+          setExtractStatus('done');
+        } else {
+          cacheExtractedStory(article.link, null);
+          setExtractedStory(null);
+          setExtractStatus('unavailable');
+        }
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setExtractedStory(null);
+        setExtractStatus('unavailable');
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [article?.id, article?.link]);
+
   // Keep latest navigation handlers/indices in a ref so 1s timers don't rebind listener
-  const navStateRef = useRef({ articleIndex, totalCount, onClose, onPrevArticle, onNextArticle });
-  navStateRef.current = { articleIndex, totalCount, onClose, onPrevArticle, onNextArticle };
+  const navStateRef = useRef({ articleIndex, totalCount, hasTopOverlay, onClose, onPrevArticle, onNextArticle });
+  navStateRef.current = { articleIndex, totalCount, hasTopOverlay, onClose, onPrevArticle, onNextArticle };
 
   const handleToggleSpeech = () => {
     if (!article) return;
@@ -95,8 +187,8 @@ export function ArticleReaderDrawer({
       audioPlayer.stop();
       return;
     }
-    const bodyText = (article.fullText || article.snippet || '').replace(/\s+/g, ' ').trim();
-    const spokenText = `${article.title}. Reported by ${article.src}. ${bodyText}`.slice(0, 3200);
+    const bodyText = (extractedStory?.fullText || article.fullText || article.snippet || '').replace(/\s+/g, ' ').trim();
+    const spokenText = `${article.title}. Reported by ${article.src}. ${bodyText}`.slice(0, 3800);
     audioPlayer.playQueue(
       [
         {
@@ -130,6 +222,7 @@ export function ArticleReaderDrawer({
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
 
       const nav = navStateRef.current;
+      if (nav.hasTopOverlay) return;
       if (e.key === 'Escape') {
         nav.onClose();
       } else if (e.key === 'ArrowLeft' && nav.articleIndex > 0) {
@@ -175,18 +268,22 @@ export function ArticleReaderDrawer({
         const outlet = getOutletBadge(article.src);
         const storyImpact = detectStoryImpact(article.title, article.snippet);
         const blindspot = cardMode === 'world' && isGlobalBlindspot(article, relatedArticles);
-        const pulse = computeStoryPulse(article, cardMode, userVote, relatedArticles.length);
+        const pulse = computeStoryPulse(article, cardMode, userVote, relatedArticles.length, liveCrowd);
 
-        const rawBody = (article.fullText || article.snippet || '').trim();
-        const paragraphs = rawBody
-          ? rawBody.split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
-          : [`Verified wire dispatch from ${article.src}. Open the publisher report below to read the full coverage.`];
+        const rawBody = (extractedStory?.fullText || article.fullText || article.snippet || '').trim();
+        const paragraphs =
+          extractedStory && extractedStory.paragraphs.length > 0
+            ? extractedStory.paragraphs
+            : rawBody
+              ? rawBody.split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
+              : [`Verified wire dispatch from ${article.src}. Open the publisher report below to read the full coverage.`];
 
+        const displayReadingMinutes = extractedStory?.readingMinutes || article.readingMinutes || 1;
         const detectedAssets = detectAssetsInArticle(article.title, rawBody, marketQuotes, cardMode);
         const takeaways = buildArticleTakeaways(article, relatedArticles, cardMode, marketQuotes);
         const canPrev = articleIndex > 0;
         const canNext = articleIndex >= 0 && articleIndex < totalCount - 1;
-        const isWireShort = rawBody.length < 240;
+        const isWireShort = !extractedStory && extractStatus !== 'loading' && rawBody.length < 280;
 
         return (
           <div key="reader-drawer-root" className="fixed inset-0 z-[100000] flex justify-end overflow-hidden overscroll-none select-none">
@@ -353,13 +450,19 @@ export function ArticleReaderDrawer({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-3 text-[11px]">
+                  <div className="flex items-center gap-3 text-[11px] flex-wrap">
+                    {extractedStory?.byline && (
+                      <span className="inline-flex items-center gap-1 text-[var(--ink)] font-semibold">
+                        <User className="w-3 h-3 opacity-70" />
+                        <span className="truncate max-w-[160px]">{extractedStory.byline}</span>
+                      </span>
+                    )}
                     <span className="flex items-center gap-1" title={article.date.toLocaleString()}>
                       <Clock className="w-3.5 h-3.5 opacity-70" />
                       {formatTimeAgo(article.date)}
                     </span>
                     <span className="opacity-50">•</span>
-                    <span>{article.readingMinutes || 1} MIN BRIEF</span>
+                    <span>{displayReadingMinutes} MIN {extractedStory ? 'READ' : 'BRIEF'}</span>
                   </div>
                 </div>
 
@@ -448,8 +551,13 @@ export function ArticleReaderDrawer({
                 {/* Feature 3: Interactive Community Sentiment Pulse Bar */}
                 <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-[10px] font-mono font-black uppercase tracking-wider text-[var(--ink-muted)]">
-                      COMMUNITY SENTIMENT PULSE • {pulse.totalVotes} VOTES
+                    <span className="text-[10px] font-mono font-black uppercase tracking-wider text-[var(--ink-muted)] flex items-center gap-1.5">
+                      <span>COMMUNITY SENTIMENT PULSE • {pulse.totalVotes} VOTES</span>
+                      {pulse.liveCrowdVotes > 0 && (
+                        <span className="px-1.5 py-[1px] rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 text-[9px]">
+                          LIVE CROWD
+                        </span>
+                      )}
                     </span>
                     {pulse.userVote && (
                       <span className="text-[10px] font-mono font-bold text-emerald-400">
@@ -501,6 +609,32 @@ export function ArticleReaderDrawer({
                   </div>
                 </div>
 
+                {/* Clean Full-Story Reader Status Banner */}
+                {extractStatus === 'loading' && (
+                  <div className="px-3.5 py-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/8 text-cyan-400 text-[11px] font-mono font-bold flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span>Fetching full distraction-free story from {outlet.name}...</span>
+                  </div>
+                )}
+
+                {extractedStory && (
+                  <div className="px-3 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 text-[10px] font-mono font-bold flex items-center justify-between gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3 h-3 shrink-0" />
+                      <span>FULL CLEAN READER • {extractedStory.wordCount || 0} WORDS EXTRACTED</span>
+                    </span>
+                    <a
+                      href={article.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline hover:text-[var(--ink)] inline-flex items-center gap-1"
+                    >
+                      <span>Original by {outlet.name}</span>
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </a>
+                  </div>
+                )}
+
                 {/* Cleaned Article Paragraphs */}
                 <div className="space-y-4 text-[15px] sm:text-base leading-relaxed font-sans text-[var(--ink)]/90">
                   {paragraphs.map((para, idx) => (
@@ -508,11 +642,11 @@ export function ArticleReaderDrawer({
                   ))}
                 </div>
 
-                {/* RSS Wire Notice when publisher sends brief summary */}
+                {/* RSS Wire Notice when publisher blocks extraction or sends paywalled summary */}
                 {isWireShort && (
                   <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] text-xs text-[var(--ink-muted)] font-mono flex items-start justify-between gap-3">
                     <p className="leading-relaxed">
-                      {outlet.name} syndicates a concise wire summary over RSS. Use the button below to read the complete article, embeds, and interactive charts on {outlet.name}.
+                      {outlet.name} restricts full-text extraction on this dispatch. Use the button below to read the complete article, embeds, and interactive charts directly on {outlet.name}.
                     </p>
                   </div>
                 )}
@@ -584,7 +718,7 @@ export function ArticleReaderDrawer({
                             />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400 mb-0.5">
-                                <span className="px-1.5 py-0.2 rounded bg-black/10 dark:bg-white/10 text-[9px] uppercase">
+                                <span className="px-1.5 py-[1px] rounded bg-black/10 dark:bg-white/10 text-[9px] uppercase">
                                   {node.stageLabel}
                                 </span>
                                 {node.deltaFromPrev && (

@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { X, ExternalLink, Clock, Layers, ShieldCheck, CheckCircle2, GitCommitHorizontal, BookOpen } from 'lucide-react';
+import { X, ExternalLink, Clock, Layers, ShieldCheck, CheckCircle2, GitCommitHorizontal, BookOpen, Sparkles, AlertTriangle } from 'lucide-react';
 import { Article, AppMode } from '../../types';
 import { formatTimeAgo } from '../../utils/formatters';
 import { buildStoryTimeline } from '../../utils/storyTimeline';
 import { getOutletBadge } from '../../utils/classifier';
+import { analyzeClusterFraming } from '../../utils/framingDiff';
 
 interface PerspectiveModalProps {
   isOpen: boolean;
@@ -29,6 +30,8 @@ export function PerspectiveModal({
   mode,
 }: PerspectiveModalProps) {
   const [activeTab, setActiveTab] = useState<'compare' | 'timeline'>(initialTab);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (isOpen) {
@@ -44,7 +47,7 @@ export function PerspectiveModal({
     document.body.style.overflow = 'hidden';
     document.body.style.touchAction = 'none';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
 
@@ -53,16 +56,25 @@ export function PerspectiveModal({
       document.body.style.touchAction = originalTouchAction;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const timelineNodes = useMemo(() => {
     if (!primaryArticle) return [];
     return buildStoryTimeline(primaryArticle, relatedArticles, allModeArticles);
   }, [primaryArticle, relatedArticles, allModeArticles]);
 
-  if (!isOpen || !primaryArticle) return null;
+  const allPerspectives = useMemo(
+    () => (primaryArticle ? [primaryArticle, ...relatedArticles] : []),
+    [primaryArticle, relatedArticles]
+  );
 
-  const allPerspectives = [primaryArticle, ...relatedArticles];
+  // Feature 5: Real Client-Side "Framing & Omission Diff" Engine
+  const framingDiff = useMemo(
+    () => analyzeClusterFraming(allPerspectives),
+    [allPerspectives]
+  );
+
+  if (!isOpen || !primaryArticle) return null;
 
   return (
     <div className="fixed inset-0 z-[100010] flex items-center justify-center p-2.5 sm:p-5 overflow-hidden overscroll-none select-none">
@@ -159,7 +171,7 @@ export function PerspectiveModal({
         {/* Scrollable Content Area */}
         <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4 touch-pan-y touch-scroll scrollbar-thin">
           {/* Consensus Verification Matrix */}
-          <div className="p-4 rounded-xl border border-[var(--border)] bg-black/15 dark:bg-white/[0.02]">
+          <div className="p-4 rounded-xl border border-[var(--border)] bg-black/[0.03] dark:bg-white/[0.02]">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
               <div className="flex items-start gap-2.5">
                 <div className="p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 shrink-0 mt-0.5">
@@ -186,31 +198,44 @@ export function PerspectiveModal({
                 </div>
               </div>
 
-              {/* Consensus Score Gauge Bar */}
-              <div className="sm:text-right shrink-0">
-                <div className="font-mono text-[10px] text-[var(--ink-muted)] uppercase tracking-wider mb-1">
-                  AGREEMENT INDEX
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-24 sm:w-28 h-2 bg-black/20 dark:bg-white/10 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        allPerspectives.length >= 4
-                          ? 'w-full bg-emerald-500'
-                          : allPerspectives.length === 3
-                            ? 'w-3/4 bg-cyan-500'
-                            : 'w-2/3 bg-emerald-400'
-                      }`}
-                    />
+                {/* Dynamic Consensus Score Gauge Bar */}
+                <div className="sm:text-right shrink-0">
+                  <div className="font-mono text-[10px] text-[var(--ink-muted)] uppercase tracking-wider mb-1">
+                    FACTUAL AGREEMENT
                   </div>
-                  <span className="font-mono text-xs font-bold text-[var(--ink)]">
-                    {allPerspectives.length >= 4 ? '100%' : allPerspectives.length === 3 ? '92%' : '85%'}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <div className="w-24 sm:w-28 h-2 bg-black/20 dark:bg-white/10 rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                        style={{ width: `${framingDiff.agreementPct}%` }}
+                      />
+                    </div>
+                    <span className="font-mono text-xs font-bold text-[var(--ink)]">
+                      {framingDiff.agreementPct}%
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Quick Outlets Verified Strip */}
+              {/* Feature 5: Agreed Core Facts Strip */}
+              {framingDiff.sharedFacts.length > 0 && (
+                <div className="flex items-center gap-1.5 pt-2.5 pb-2 border-b border-[var(--border)]/60 flex-wrap">
+                  <span className="text-[10px] font-mono font-black text-emerald-500 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>AGREED CORE FACTS:</span>
+                  </span>
+                  {framingDiff.sharedFacts.map((fact) => (
+                    <span
+                      key={fact}
+                      className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300"
+                    >
+                      {fact}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Quick Outlets Verified Strip */}
             <div className="flex items-center gap-1.5 pt-2.5 flex-wrap">
               <span className="text-[10px] font-mono font-bold text-[var(--ink-muted)] uppercase tracking-wider">
                 REPORTING DESKS:
@@ -336,6 +361,8 @@ export function PerspectiveModal({
             } gap-4`}>
               {allPerspectives.map((art, index) => {
                 const isPrimary = index === 0;
+                const analysis = framingDiff.byArticleId[art.id];
+                const outlet = getOutletBadge(art.src);
 
                 return (
                   <div
@@ -350,58 +377,118 @@ export function PerspectiveModal({
                   >
                     <div>
                       {/* Outlet & Timestamp header */}
-                      <div className="flex items-center justify-between pb-3 mb-3 border-b border-[var(--border)]">
-                        <div className="flex items-center gap-2">
-                          <span className={`font-mono text-xs font-black tracking-wider uppercase px-2 py-0.5 rounded ${
+                      <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-[var(--border)] gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-sm shrink-0">{outlet.flag}</span>
+                          <span className={`font-mono text-xs font-black tracking-wider uppercase px-2 py-0.5 rounded truncate ${
                             isPrimary
                               ? mode === 'world' ? 'bg-blue-600 text-white' : 'bg-[var(--accent)] text-white'
                               : 'bg-black/10 dark:bg-white/10 text-[var(--ink)]'
                           }`}>
-                            {art.src}
+                            {outlet.name}
                           </span>
-                          {isPrimary && (
-                            <span className="text-[10px] font-mono text-amber-500 font-bold uppercase tracking-wider">
-                              ORIGINAL DISPATCH
-                            </span>
-                          )}
                         </div>
 
-                        <span className="flex items-center gap-1 text-[11px] font-mono text-[var(--ink-muted)]" title={art.date.toLocaleString()}>
+                        <span className="flex items-center gap-1 text-[11px] font-mono text-[var(--ink-muted)] shrink-0" title={art.date.toLocaleString()}>
                           <Clock className="w-3 h-3 opacity-60" />
                           {formatTimeAgo(art.date)}
                         </span>
                       </div>
 
+                      {/* Feature 5: Framing Tone Badge */}
+                      {analysis && (
+                        <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[9.5px] font-black uppercase tracking-wider ${analysis.toneBadgeClass}`}
+                            title={analysis.toneReason}
+                          >
+                            <span>TONE: {analysis.tone}</span>
+                          </span>
+                          {isPrimary && (
+                            <span className="text-[9.5px] font-mono text-amber-500 font-bold uppercase tracking-wider">
+                              LEAD DISPATCH
+                            </span>
+                          )}
+                        </div>
+                      )}
+
                       {/* Headline framing */}
-                      <h3 className="font-sans font-bold text-sm sm:text-base text-[var(--ink)] leading-snug mb-3">
+                      <h3 className="font-sans font-bold text-sm sm:text-base text-[var(--ink)] leading-snug mb-2.5">
                         {art.title}
                       </h3>
 
                       {/* Excerpt / Lead */}
                       {art.snippet ? (
-                        <p className="text-xs text-[var(--ink-muted)] leading-relaxed mb-4 font-sans line-clamp-4">
+                        <p className="text-xs text-[var(--ink-muted)] leading-relaxed mb-3 font-sans line-clamp-4">
                           "{art.snippet}"
                         </p>
                       ) : (
-                        <p className="text-xs italic text-[var(--ink-muted)] opacity-60 mb-4">
+                        <p className="text-xs italic text-[var(--ink-muted)] opacity-60 mb-3">
                           No excerpt snippet provided in RSS dispatch.
                         </p>
                       )}
+
+                      {/* Feature 5: Unique Angle & Omission Highlights */}
+                      {analysis && (analysis.uniqueDetails.length > 0 || analysis.omittedCoreFacts.length > 0) && (
+                        <div className="space-y-1.5 mb-3">
+                          {analysis.uniqueDetails.length > 0 && (
+                            <div className="p-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 text-[10.5px] font-mono">
+                              <div className="flex items-center gap-1 font-black text-cyan-500 dark:text-cyan-300 uppercase tracking-wider text-[9.5px] mb-1">
+                                <Sparkles className="w-3 h-3 shrink-0" />
+                                <span>UNIQUE ANGLE (ONLY THIS DESK)</span>
+                              </div>
+                              <div className="flex items-center gap-1 flex-wrap">
+                                {analysis.uniqueDetails.map(detail => (
+                                  <span
+                                    key={detail}
+                                    className="px-1.5 py-[1px] rounded bg-black/15 dark:bg-white/10 text-[var(--ink)] font-bold text-[10px]"
+                                  >
+                                    {detail}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {analysis.omittedCoreFacts.length > 0 && (
+                            <div className="p-2 rounded-lg border border-amber-500/25 bg-amber-500/8 text-[10px] font-mono text-amber-600 dark:text-amber-300 flex items-start gap-1.5">
+                              <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                              <span>
+                                <strong>Omitted in lead:</strong> {analysis.omittedCoreFacts.join(', ')}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
-                    {/* Direct Action Link */}
-                    <div className="pt-3 border-t border-[var(--border)] mt-auto">
+                    {/* Direct Action Links */}
+                    <div className="pt-3 border-t border-[var(--border)] mt-auto flex items-center gap-1.5">
+                      {onSelectArticle && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectArticle(art);
+                            onClose();
+                          }}
+                          className={`flex-1 py-2 px-2.5 rounded-lg font-mono text-[11px] font-bold tracking-wider transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                            isPrimary
+                              ? 'rbtn'
+                              : 'bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--accent)] text-[var(--ink)] hover:text-[var(--accent)]'
+                          }`}
+                        >
+                          <BookOpen className="w-3.5 h-3.5" />
+                          <span>READ HERE</span>
+                        </button>
+                      )}
                       <a
                         href={art.link}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className={`w-full py-2.5 px-3 rounded-lg font-mono text-xs font-bold tracking-wider transition-all inline-flex items-center justify-center gap-1.5 ${
-                          isPrimary
-                            ? 'rbtn'
-                            : 'bg-[var(--surface-solid)] border border-[var(--border)] hover:border-[var(--accent)] text-[var(--ink)] hover:text-[var(--accent)]'
-                        }`}
+                        className="py-2 px-2.5 rounded-lg font-mono text-[11px] font-bold tracking-wider transition-all inline-flex items-center justify-center gap-1 bg-[var(--surface-solid)] border border-[var(--border)] hover:border-[var(--accent)] text-[var(--ink-muted)] hover:text-[var(--ink)] shrink-0"
+                        title={`Read original article at ${outlet.name}`}
                       >
-                        <span>READ AT {art.src.toUpperCase()}</span>
+                        <span>SOURCE</span>
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
                     </div>

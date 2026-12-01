@@ -83,6 +83,8 @@ export function ShareSnapshotModal({
   onClose,
 }: ShareSnapshotModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [copiedImage, setCopiedImage] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const [copyStatusMsg, setCopyStatusMsg] = useState<string | null>(null);
@@ -94,7 +96,7 @@ export function ShareSnapshotModal({
     document.body.style.overflow = 'hidden';
     document.body.style.touchAction = 'none';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -102,7 +104,7 @@ export function ShareSnapshotModal({
       document.body.style.touchAction = originalTouchAction;
       window.removeEventListener('keydown', onKey);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen || !article || !canvasRef.current) return;

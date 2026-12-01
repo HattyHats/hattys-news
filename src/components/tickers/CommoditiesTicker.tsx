@@ -1,11 +1,18 @@
-import React, { memo, useState, useEffect, useRef } from 'react';
-import { CommodityItem } from '../../types';
+import React, { memo, useState, useEffect, useRef, useMemo } from 'react';
+import { Article, CommodityItem } from '../../types';
 import { DEFAULT_COMMODITIES, DEFAULT_STOCKS } from '../../config/assets';
+import {
+  TickerMoverPopover,
+  HoveredTickerData,
+  findTopHeadlinesForAsset,
+} from './TickerMoverPopover';
 
 interface CommoditiesTickerProps {
   marketQuotes?: Record<string, { price: number; change24h: number; formatted: string }>;
   activeQuery?: string;
+  articles?: Article[];
   onSelectSymbol?: (symbol: string) => void;
+  onOpenArticle?: (article: Article) => void;
   externalTab?: 'commodities' | 'stocks';
 }
 
@@ -17,16 +24,73 @@ function getFilterSymbolForAsset(item: CommodityItem): string {
 export const CommoditiesTicker = memo(function CommoditiesTicker({
   marketQuotes,
   activeQuery = '',
+  articles = [],
   onSelectSymbol,
+  onOpenArticle,
   externalTab,
 }: CommoditiesTickerProps) {
   const [internalView, setInternalView] = useState<'commodities' | 'stocks'>('commodities');
   const tickerView = externalTab || internalView;
   const [commodities, setCommodities] = useState<Record<string, CommodityItem>>(DEFAULT_COMMODITIES);
   const [stocks, setStocks] = useState<Record<string, CommodityItem>>(DEFAULT_STOCKS);
+  const [hoveredTicker, setHoveredTicker] = useState<HoveredTickerData | null>(null);
+  const hoverOpenTimerRef = useRef<number | null>(null);
+  const hoverCloseTimerRef = useRef<number | null>(null);
   const baseCommoditiesRef = useRef<Record<string, { price: number; change24h: number }>>({});
   const baseStocksRef = useRef<Record<string, { price: number; change24h: number }>>({});
   const flashTimerRef = useRef<number | null>(null);
+
+  const clearHoverTimers = () => {
+    if (hoverOpenTimerRef.current !== null) {
+      window.clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    const closeOnScroll = () => setHoveredTicker(null);
+    window.addEventListener('scroll', closeOnScroll, { passive: true });
+    return () => {
+      clearHoverTimers();
+      window.removeEventListener('scroll', closeOnScroll);
+    };
+  }, []);
+
+  const handleItemEnter = (item: CommodityItem, el: HTMLElement) => {
+    if (typeof window !== 'undefined' && window.matchMedia && !window.matchMedia('(hover: hover)').matches) {
+      return;
+    }
+    clearHoverTimers();
+    const rect = el.getBoundingClientRect();
+    const filterSym = getFilterSymbolForAsset(item);
+    hoverOpenTimerRef.current = window.setTimeout(() => {
+      setHoveredTicker({
+        symbol: item.symbol,
+        filterSymbol: filterSym,
+        name: item.name,
+        formatted: item.formatted,
+        change24h: item.change24h,
+        rect,
+        placement: 'below',
+      });
+    }, 130);
+  };
+
+  const handleItemLeave = () => {
+    clearHoverTimers();
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      setHoveredTicker(null);
+    }, 220);
+  };
+
+  const hoveredHeadlines = useMemo(
+    () => (hoveredTicker ? findTopHeadlinesForAsset(hoveredTicker.filterSymbol, articles, 2) : []),
+    [hoveredTicker?.filterSymbol, articles]
+  );
 
   // Sync quotes when parent App passes updated centralized quotes
   useEffect(() => {
@@ -99,7 +163,7 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
         let formatted = '';
         if (item.symbol === 'GOLD') {
           formatted = `$${newPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-        } else if (item.symbol === 'NAT GAS' || item.symbol === 'COPPER') {
+        } else if (item.symbol === 'NATGAS' || item.symbol === 'NAT GAS' || item.symbol === 'COPPER') {
           formatted = `$${newPrice.toFixed(3)}`;
         } else {
           formatted = `$${newPrice.toFixed(2)}`;
@@ -196,21 +260,31 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
         </div>
       )}
 
-      {/* Stream of Live Assets with Flash Indicators (Clickable to Filter News) */}
+      {/* Stream of Live Assets with Flash Indicators & "Why It's Moving" Popover */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {activeItems.map((item) => {
           const filterSym = getFilterSymbolForAsset(item);
           const cleanActive = activeQuery.trim().replace(/^\$/, '').toLowerCase();
           const isSelected = cleanActive === filterSym.toLowerCase();
+          const isUp = item.change24h >= 0;
+          const isBigMover = Math.abs(item.change24h) >= 2;
           return (
             <button
               type="button"
               key={item.symbol}
-              onClick={() => onSelectSymbol?.(filterSym)}
+              onClick={() => {
+                clearHoverTimers();
+                setHoveredTicker(null);
+                onSelectSymbol?.(filterSym);
+              }}
+              onMouseEnter={(e) => handleItemEnter(item, e.currentTarget)}
+              onMouseLeave={handleItemLeave}
               title={
                 isSelected
                   ? `Filtering by ${item.name} — click again to clear`
-                  : `Click to filter news mentioning ${item.name}`
+                  : isBigMover
+                    ? `Big Mover (${isUp ? '+' : ''}${item.change24h.toFixed(2)}%) — hover for driving headlines or click to filter`
+                    : `Hover for ${item.name} headlines or click to filter news`
               }
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-xs transition-all duration-200 shrink-0 cursor-pointer active:scale-95 ${
                 isSelected
@@ -219,20 +293,40 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
                     ? 'bg-emerald-500/25 border-emerald-500/60 text-emerald-400'
                     : item.flash === 'down'
                       ? 'bg-rose-500/25 border-rose-500/60 text-rose-400'
-                      : 'bg-[var(--surface-solid)] border-[var(--border)] text-[var(--ink)] hover:border-[var(--accent)] shadow-sm'
+                      : isBigMover
+                        ? isUp
+                          ? 'bg-emerald-500/10 border-emerald-500/45 hover:border-emerald-400 text-[var(--ink)] shadow-sm'
+                          : 'bg-rose-500/10 border-rose-500/45 hover:border-rose-400 text-[var(--ink)] shadow-sm'
+                        : 'bg-[var(--surface-solid)] border-[var(--border)] text-[var(--ink)] hover:border-[var(--accent)] shadow-sm'
               }`}
             >
+              {isBigMover && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full animate-pulse shrink-0 ${
+                    isUp ? 'bg-emerald-400' : 'bg-rose-500'
+                  }`}
+                />
+              )}
               <span className={`font-bold text-[11px] ${isSelected ? 'text-[var(--accent)]' : 'text-[var(--ink-muted)]'}`}>{item.symbol}</span>
               <span className="font-semibold text-[var(--ink)] tracking-tight">{item.formatted}</span>
               <span className={`text-[10px] font-bold flex items-center gap-0.5 ${
-                item.change24h >= 0 ? 'text-emerald-500 dark:text-green-400' : 'text-rose-500 dark:text-red-400'
+                isUp ? 'text-emerald-500 dark:text-green-400' : 'text-rose-500 dark:text-red-400'
               }`}>
-                {item.change24h >= 0 ? '▲' : '▼'}{Math.abs(item.change24h).toFixed(2)}%
+                {isUp ? '▲' : '▼'}{Math.abs(item.change24h).toFixed(2)}%
               </span>
             </button>
           );
         })}
       </div>
+
+      <TickerMoverPopover
+        data={hoveredTicker}
+        headlines={hoveredHeadlines}
+        onMouseEnter={clearHoverTimers}
+        onMouseLeave={handleItemLeave}
+        onOpenArticle={onOpenArticle}
+        onFilterSymbol={onSelectSymbol}
+      />
     </div>
   );
 });

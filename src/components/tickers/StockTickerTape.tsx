@@ -1,14 +1,46 @@
-import React, { memo, useState, useEffect } from 'react';
-import { TapeQuote } from '../../types';
+import React, { memo, useState, useEffect, useRef, useMemo } from 'react';
+import { Article, TapeQuote } from '../../types';
 import { INITIAL_TAPE_QUOTES } from '../../config/assets';
+import {
+  TickerMoverPopover,
+  HoveredTickerData,
+  findTopHeadlinesForAsset,
+} from './TickerMoverPopover';
 
 interface StockTickerTapeProps {
   isDark: boolean;
   marketQuotes?: Record<string, { price: number; change24h: number; formatted: string }>;
+  articles?: Article[];
+  onOpenArticle?: (article: Article) => void;
+  onSelectSymbol?: (symbol: string) => void;
 }
 
-export const StockTickerTape = memo(function StockTickerTape({ isDark, marketQuotes }: StockTickerTapeProps) {
+export const StockTickerTape = memo(function StockTickerTape({
+  isDark,
+  marketQuotes,
+  articles = [],
+  onOpenArticle,
+  onSelectSymbol,
+}: StockTickerTapeProps) {
   const [quotes, setQuotes] = useState<TapeQuote[]>(INITIAL_TAPE_QUOTES);
+  const [hoveredTicker, setHoveredTicker] = useState<HoveredTickerData | null>(null);
+  const hoverOpenTimerRef = useRef<number | null>(null);
+  const hoverCloseTimerRef = useRef<number | null>(null);
+
+  const clearHoverTimers = () => {
+    if (hoverOpenTimerRef.current !== null) {
+      window.clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearHoverTimers();
+  }, []);
 
   // Sync quotes whenever marketQuotes updates from centralized hook
   useEffect(() => {
@@ -27,22 +59,65 @@ export const StockTickerTape = memo(function StockTickerTape({ isDark, marketQuo
     );
   }, [marketQuotes]);
 
+  const handleQuoteEnter = (q: TapeQuote, el: HTMLElement) => {
+    if (typeof window !== 'undefined' && window.matchMedia && !window.matchMedia('(hover: hover)').matches) {
+      return;
+    }
+    clearHoverTimers();
+    const rect = el.getBoundingClientRect();
+    const filterSym = q.id === 'OIL_CRUDE' ? 'OIL' : q.ticker === 'XAU' ? 'GOLD' : q.ticker === 'XAG' ? 'SILVER' : q.ticker;
+    hoverOpenTimerRef.current = window.setTimeout(() => {
+      setHoveredTicker({
+        symbol: q.ticker,
+        filterSymbol: filterSym,
+        name: q.name,
+        formatted: q.formatted,
+        change24h: q.change24h,
+        rect,
+        placement: 'above',
+        externalUrl: q.url,
+      });
+    }, 150);
+  };
+
+  const handleQuoteLeave = () => {
+    clearHoverTimers();
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      setHoveredTicker(null);
+    }, 240);
+  };
+
+  const hoveredHeadlines = useMemo(
+    () => (hoveredTicker ? findTopHeadlinesForAsset(hoveredTicker.filterSymbol, articles, 2) : []),
+    [hoveredTicker?.filterSymbol, articles]
+  );
+
   const renderStrip = (copyKey: string) => (
     <div key={copyKey} className="flex items-center shrink-0">
       {quotes.map((q) => {
         const isUp = q.change24h >= 0;
+        const isBigMover = Math.abs(q.change24h) >= 2;
         return (
           <a
             key={`${copyKey}-${q.id}`}
             href={q.url}
             target="_blank"
             rel="noopener noreferrer"
+            onMouseEnter={(e) => handleQuoteEnter(q, e.currentTarget)}
+            onMouseLeave={handleQuoteLeave}
             className={`flex items-center gap-2.5 px-5 h-[48px] border-r transition-colors whitespace-nowrap select-none ${
               isDark
                 ? 'border-white/10 hover:bg-white/5 text-slate-100'
                 : 'border-slate-200 hover:bg-slate-100 text-slate-900'
             }`}
           >
+            {isBigMover && (
+              <span
+                className={`w-1.5 h-1.5 rounded-full animate-pulse shrink-0 ${
+                  isUp ? 'bg-emerald-400' : 'bg-rose-500'
+                }`}
+              />
+            )}
             <span
               className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-mono font-bold text-white shrink-0 shadow-sm"
               style={{ backgroundColor: q.color }}
@@ -70,14 +145,28 @@ export const StockTickerTape = memo(function StockTickerTape({ isDark, marketQuo
   );
 
   return (
-    <div
-      className="w-full h-[48px] overflow-hidden flex items-center relative"
-      style={{ minHeight: '48px', height: '48px' }}
-    >
-      <div className="stock-marquee-track">
-        {renderStrip('copy-a')}
-        {renderStrip('copy-b')}
+    <>
+      <div
+        className="w-full h-[48px] overflow-hidden flex items-center relative"
+        style={{ minHeight: '48px', height: '48px' }}
+      >
+        <div
+          className="stock-marquee-track"
+          style={hoveredTicker ? { animationPlayState: 'paused' } : undefined}
+        >
+          {renderStrip('copy-a')}
+          {renderStrip('copy-b')}
+        </div>
       </div>
-    </div>
+
+      <TickerMoverPopover
+        data={hoveredTicker}
+        headlines={hoveredHeadlines}
+        onMouseEnter={clearHoverTimers}
+        onMouseLeave={handleQuoteLeave}
+        onOpenArticle={onOpenArticle}
+        onFilterSymbol={onSelectSymbol}
+      />
+    </>
   );
 });

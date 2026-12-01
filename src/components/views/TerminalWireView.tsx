@@ -32,6 +32,7 @@ interface TerminalWireViewProps {
   copiedId: string | null;
   focusedIdx: number | null;
   pulseVotes: Record<string, PulseVote>;
+  livePulseCounts?: Record<string, { up: number; down: number }>;
   articleClusters: Map<string, Article[]>;
   dashboardSettings: DashboardSettings;
   marketQuotes: Record<string, { price: number; change24h: number; formatted: string }>;
@@ -57,6 +58,7 @@ export const TerminalWireView = memo(function TerminalWireView({
   copiedId,
   focusedIdx,
   pulseVotes,
+  livePulseCounts = {},
   articleClusters,
   dashboardSettings,
   marketQuotes,
@@ -106,7 +108,7 @@ export const TerminalWireView = memo(function TerminalWireView({
             const detectedAssets = dashboardSettings.showAssetTags
               ? detectAssetsInArticle(art.title, art.snippet, marketQuotes, mode)
               : [];
-            const pulse = computeStoryPulse(art, mode, pulseVotes[art.id] || null, related.length);
+            const pulse = computeStoryPulse(art, mode, pulseVotes[art.id] || null, related.length, livePulseCounts[art.id] || null);
 
             return (
               <React.Fragment key={art.id || idx}>

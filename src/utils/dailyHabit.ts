@@ -29,6 +29,7 @@ function getYesterdayDateString(): string {
 export function loadAndSyncDailyStreak(): DailyStreakState {
   const today = getTodayDateString();
   const yesterday = getYesterdayDateString();
+  let preservedBest = 1;
 
   try {
     const raw = localStorage.getItem(STREAK_STORAGE_KEY);
@@ -36,6 +37,7 @@ export function loadAndSyncDailyStreak(): DailyStreakState {
       const parsed = JSON.parse(raw) as Partial<DailyStreakState>;
       const prevCount = typeof parsed.count === 'number' && parsed.count >= 1 ? parsed.count : 1;
       const prevBest = typeof parsed.bestStreak === 'number' && parsed.bestStreak >= prevCount ? parsed.bestStreak : prevCount;
+      preservedBest = Math.max(1, prevBest);
       const prevDate = parsed.lastDate || '';
 
       if (prevDate === today) {
@@ -64,7 +66,7 @@ export function loadAndSyncDailyStreak(): DailyStreakState {
 
   const initial: DailyStreakState = {
     count: 1,
-    bestStreak: 1,
+    bestStreak: preservedBest,
     lastDate: today,
     caughtUpToday: false,
   };

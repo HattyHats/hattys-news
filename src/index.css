@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @theme {
+  --breakpoint-xs: 30rem;
   --font-display: "Bebas Neue", "Impact", sans-serif;
   --font-mono: "IBM Plex Mono", monospace;
   --font-body: "Manrope", system-ui, sans-serif;

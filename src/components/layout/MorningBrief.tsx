@@ -16,12 +16,16 @@ import {
   XCircle,
   Share2,
   Check,
+  Flame,
+  Users,
 } from 'lucide-react';
 import { Article, AppMode } from '../../types';
 import { formatTimeAgo } from '../../utils/formatters';
 import { getBrokeFirstInfo } from '../../utils/clustering';
 import { AudioTrack, TerminalAudioPlayer } from '../../hooks/useTerminalAudioPlayer';
 import { DailyCallStats } from '../../utils/dailyCall';
+import { DailyStreakState } from '../../utils/dailyHabit';
+import { DailyCallCrowdData } from '../../utils/communityApi';
 
 interface MorningBriefProps {
   showBrief: boolean;
@@ -33,9 +37,15 @@ interface MorningBriefProps {
   savedIds: Set<string>;
   audioPlayer: TerminalAudioPlayer;
   dailyCallStats: DailyCallStats;
+  dailyCallCrowd?: DailyCallCrowdData | null;
+  dailyStreak?: DailyStreakState;
+  catchUpDigest?: { newCount: number; developingCount: number; elapsedLabel: string };
+  newArticlesCount?: number;
   callAssetQuote: { price: number; change24h: number; formatted: string } | undefined;
   isCallAssetLive: boolean;
   onSubmitDailyCall: (direction: 'up' | 'down') => void;
+  onToggleCatchUp?: () => void;
+  onMarkCaughtUp?: () => void;
   onToggleBrief: () => void;
   onToggleSave: (article: Article) => void;
   onOpenPerspective: (article: Article, related: Article[]) => void;
@@ -52,9 +62,15 @@ export function MorningBrief({
   savedIds,
   audioPlayer,
   dailyCallStats,
+  dailyCallCrowd,
+  dailyStreak,
+  catchUpDigest,
+  newArticlesCount = 0,
   callAssetQuote,
   isCallAssetLive,
   onSubmitDailyCall,
+  onToggleCatchUp,
+  onMarkCaughtUp,
   onToggleBrief,
   onToggleSave,
   onOpenPerspective,
@@ -75,7 +91,7 @@ export function MorningBrief({
     const shareUrl =
       typeof window !== 'undefined'
         ? `${window.location.origin}${window.location.pathname}?mode=${mode}`
-        : 'https://hattysnews.org/';
+        : 'https://hattynews.org/';
     const summaryText = `${header}\n\n${lines.join('\n')}\n\nLive Multi-Wire Intelligence: ${shareUrl}`;
 
     try {
@@ -168,9 +184,9 @@ export function MorningBrief({
                 ? 'bg-gradient-to-br from-amber-950/20 via-[var(--surface-solid)] to-[var(--surface-solid)] border-amber-500/25'
                 : 'bg-gradient-to-br from-amber-50 via-white to-white border-amber-300/70 shadow-sm'
           }`}>
-            {/* Minimal Clean Brief Header */}
+            {/* Unified Clean Brief Header (Merges Daily Streak + Catch Me Up + Mark Caught Up to save ~150px above fold) */}
             <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-[var(--border)] flex-wrap">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
                 <span className={`inline-flex items-center justify-center w-6 h-6 rounded-lg border shrink-0 ${
                   mode === 'world'
                     ? 'bg-blue-500/15 border-blue-500/35 text-blue-500 dark:text-blue-400'
@@ -181,6 +197,30 @@ export function MorningBrief({
                 <h2 className="font-display text-base sm:text-lg tracking-wide text-[var(--ink)] leading-none truncate">
                   60-SECOND {mode === 'world' ? 'GLOBAL' : 'CRYPTO'} BRIEF
                 </h2>
+
+                {dailyStreak && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-500 dark:text-amber-400 text-[10px] font-mono font-bold shrink-0"
+                    title={`Daily Reading Streak: ${dailyStreak.count}d (Best: ${dailyStreak.bestStreak}d)`}
+                  >
+                    <Flame className="w-3 h-3 fill-amber-400 text-amber-400" />
+                    <span>{dailyStreak.count}d</span>
+                  </span>
+                )}
+
+                {catchUpDigest && catchUpDigest.newCount > 0 && newArticlesCount > 0 ? (
+                  <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono text-[var(--ink-muted)] truncate">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                    <strong className="text-[var(--ink)]">{newArticlesCount} new</strong>
+                    <span>since {catchUpDigest.elapsedLabel}</span>
+                  </span>
+                ) : (
+                  <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono text-emerald-500 dark:text-emerald-400 font-bold">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Caught up</span>
+                  </span>
+                )}
+
                 {audioPlayer.audioNotice && (
                   <span className="text-[10px] font-mono text-amber-500 font-bold truncate">
                     • {audioPlayer.audioNotice}
@@ -188,7 +228,36 @@ export function MorningBrief({
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 flex-wrap max-w-full">
+                {onToggleCatchUp && catchUpDigest && catchUpDigest.developingCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onToggleCatchUp}
+                    className={`text-[10.5px] font-mono px-2 sm:px-2.5 py-1 rounded-lg border transition-all flex items-center gap-1 font-bold cursor-pointer active:scale-95 ${
+                      filter === 'catchup'
+                        ? 'bg-emerald-500 text-black border-emerald-400 shadow-sm'
+                        : 'bg-[var(--bg)] border-[var(--border)] text-[var(--ink)] hover:border-emerald-500/50'
+                    }`}
+                    title={`Filter feed to the ${catchUpDigest.developingCount} major developing stories since your last visit`}
+                  >
+                    <Zap className={`w-3 h-3 fill-current ${filter === 'catchup' ? 'text-black' : 'text-emerald-400'}`} />
+                    <span className="sm:hidden">CATCH UP ({catchUpDigest.developingCount})</span>
+                    <span className="hidden sm:inline">CATCH ME UP ({catchUpDigest.developingCount})</span>
+                  </button>
+                )}
+
+                {onMarkCaughtUp && newArticlesCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onMarkCaughtUp}
+                    className="text-[10.5px] font-mono px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] hover:border-emerald-500/50 text-[var(--ink-muted)] hover:text-emerald-400 transition-colors flex items-center gap-1 font-bold cursor-pointer"
+                    title="Mark all dispatches as caught up and sync watermark (Shortcut: C)"
+                  >
+                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                    <span className="hidden sm:inline">CAUGHT UP</span>
+                  </button>
+                )}
+
                 {/* Clean Listen Button (Speed appears only while playing; Voice lives inside Customize) */}
                 <button
                   type="button"
@@ -249,7 +318,14 @@ export function MorningBrief({
                   ) : (
                     <Share2 className="w-3.5 h-3.5 text-[var(--accent)]" />
                   )}
-                  <span>{briefCopied ? 'BRIEF COPIED' : 'SHARE BRIEF'}</span>
+                  <span>
+                    {briefCopied ? 'COPIED' : (
+                      <>
+                        <span className="sm:hidden">SHARE</span>
+                        <span className="hidden sm:inline">SHARE BRIEF</span>
+                      </>
+                    )}
+                  </span>
                 </button>
 
                 <button
@@ -390,6 +466,33 @@ export function MorningBrief({
               </div>
 
               <div className="flex items-center gap-2 flex-wrap shrink-0">
+                {/* Live Cross-User Crowd Consensus Pill (Powered by /api/community & Netlify Blobs) */}
+                {dailyCallCrowd && dailyCallCrowd.mode === mode && dailyCallCrowd.total > 0 && (
+                  <div
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--bg)] text-[10px] font-mono"
+                    title={`Live Hatty's News Reader Consensus: ${dailyCallCrowd.up} Higher vs ${dailyCallCrowd.down} Lower today`}
+                  >
+                    <Users className="w-3 h-3 text-cyan-400 shrink-0" />
+                    <span className="font-bold text-[var(--ink)]">
+                      CROWD:{' '}
+                      <span className={dailyCallCrowd.upPct >= 50 ? 'text-emerald-400' : 'text-rose-400'}>
+                        {dailyCallCrowd.upPct >= 50
+                          ? `${dailyCallCrowd.upPct}% HIGHER`
+                          : `${dailyCallCrowd.downPct}% LOWER`}
+                      </span>
+                    </span>
+                    <div className="w-10 h-1.5 rounded-full bg-rose-500/40 overflow-hidden hidden sm:flex">
+                      <div
+                        className="h-full bg-emerald-400 transition-all duration-300"
+                        style={{ width: `${dailyCallCrowd.upPct}%` }}
+                      />
+                    </div>
+                    <span className="text-[var(--ink-muted)]">
+                      ({dailyCallCrowd.total} {dailyCallCrowd.total === 1 ? 'call' : 'calls'})
+                    </span>
+                  </div>
+                )}
+
                 {lastResolvedCall && (
                   <span className={`inline-flex items-center gap-1 text-[10px] font-bold ${
                     lastResolvedCall.status === 'won' ? 'text-emerald-400' : 'text-rose-400'

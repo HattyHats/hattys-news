@@ -45,6 +45,7 @@ interface ArticleCardProps {
   relatedSources: Article[];
   searchQuery: string;
   userVote: PulseVote | null;
+  liveCrowd?: { up: number; down: number } | null;
   onVotePulse: (articleId: string, vote: PulseVote) => void;
   onOpenSnapshot: (article: Article) => void;
   onToggleSave: (article: Article) => void;
@@ -74,6 +75,7 @@ export const ArticleCard = memo(function ArticleCard({
   relatedSources,
   searchQuery,
   userVote,
+  liveCrowd = null,
   onVotePulse,
   onOpenSnapshot,
   onToggleSave,
@@ -113,10 +115,10 @@ export const ArticleCard = memo(function ArticleCard({
     [dashboardSettings.showAssetTags, article.title, article.snippet, marketQuotes, cardMode]
   );
 
-  // Feature 3: Community Sentiment Pulse
+  // Feature 3: Community Sentiment Pulse (blends live cross-user votes when available)
   const pulse = useMemo(
-    () => computeStoryPulse(article, cardMode, userVote, relatedSources.length),
-    [article, cardMode, userVote, relatedSources.length]
+    () => computeStoryPulse(article, cardMode, userVote, relatedSources.length, liveCrowd),
+    [article, cardMode, userVote, relatedSources.length, liveCrowd]
   );
 
   // Feature 4B: Coverage Velocity Meter across independent outlets & regional desks
@@ -229,14 +231,14 @@ export const ArticleCard = memo(function ArticleCard({
 
               {isPinnedSource ? (
                 <span
-                  className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8.5px] font-mono font-black bg-amber-500/15 text-amber-400 border border-amber-500/35 shrink-0"
+                  className="inline-flex items-center gap-0.5 px-1 py-[1px] rounded text-[8.5px] font-mono font-black bg-amber-500/15 text-amber-400 border border-amber-500/35 shrink-0"
                   title={`${article.src} is pinned to the top of your recency brackets`}
                 >
                   ★ PINNED
                 </span>
               ) : brokeFirst?.isCurrentArticle ? (
                 <span
-                  className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8.5px] font-mono font-black bg-amber-500/15 text-amber-500 dark:text-amber-300 border border-amber-500/35 shrink-0"
+                  className="inline-flex items-center gap-0.5 px-1 py-[1px] rounded text-[8.5px] font-mono font-black bg-amber-500/15 text-amber-500 dark:text-amber-300 border border-amber-500/35 shrink-0"
                   title={`${outlet.name} broke this story first among matched wires`}
                 >
                   ⚡ BROKE 1ST
@@ -282,7 +284,7 @@ export const ArticleCard = memo(function ArticleCard({
             <span className="flex items-center gap-1 shrink-0 ml-1" title={article.date.toLocaleString()}>
               {isRead ? (
                 <span
-                  className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8.5px] font-mono font-bold bg-black/10 dark:bg-white/10 text-[var(--ink-muted)] shrink-0"
+                  className="inline-flex items-center gap-0.5 px-1 py-[1px] rounded text-[8.5px] font-mono font-bold bg-black/10 dark:bg-white/10 text-[var(--ink-muted)] shrink-0"
                   title="Already read"
                 >
                   <Check className="w-2.5 h-2.5 text-emerald-400" />
@@ -312,10 +314,10 @@ export const ArticleCard = memo(function ArticleCard({
             </button>
           </h2>
 
-          {/* Live Asset Mention Tagging */}
+          {/* Live Asset Mention Tagging (Calmer 2-chip limit at rest) */}
           {detectedAssets.length > 0 && (
             <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden mb-2">
-              {detectedAssets.slice(0, 3).map(asset => {
+              {detectedAssets.slice(0, 2).map(asset => {
                 const isUp = (asset.change24h ?? 0) >= 0;
                 return (
                   <button
@@ -419,13 +421,15 @@ export const ArticleCard = memo(function ArticleCard({
                     />
                   ))}
                 </div>
-                <span className="text-[9.5px] font-mono font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-wider truncate">
+                <span className="text-[9.5px] font-mono font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-wider whitespace-nowrap">
                   {coverageVelocity.outletCount} WIRES
-                  {coverageVelocity.regionCount > 1 ? ` • ${coverageVelocity.regionCount} REGIONS` : ''}
+                  {coverageVelocity.regionCount > 1 && (
+                    <span className="hidden 2xl:inline"> • {coverageVelocity.regionCount} REGIONS</span>
+                  )}
                 </span>
                 {brokeFirst && !brokeFirst.isCurrentArticle && (
                   <span
-                    className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[8.5px] font-mono font-black uppercase bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/35 truncate"
+                    className="hidden 2xl:inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded text-[8.5px] font-mono font-black uppercase bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/35 truncate"
                     title={`First reported by ${brokeFirst.outlet}${brokeFirst.leadMinutes > 0 ? ` (${brokeFirst.leadMinutes}m earlier)` : ''}`}
                   >
                     <Zap className="w-2.5 h-2.5 fill-current shrink-0" />
@@ -441,7 +445,7 @@ export const ArticleCard = memo(function ArticleCard({
                   title="View chronological Developing Story Timeline"
                 >
                   <GitCommitHorizontal className="w-2.5 h-2.5 text-emerald-400" />
-                  <span className="hidden xs:inline">TIMELINE</span>
+                  <span className="hidden sm:inline lg:hidden 2xl:inline">TIMELINE</span>
                 </button>
                 <button
                   type="button"
@@ -460,7 +464,7 @@ export const ArticleCard = memo(function ArticleCard({
             </div>
           )}
 
-          {/* Unified Clean Single-Row Card Footer: Read Dispatch + Inline TL;DR Toggle + Compact Sentiment Vote Pill + Source Link */}
+          {/* Calmer, Faster-to-Scan Card Footer: Crisp READ + TL;DR Primary Actions, Secondary Vote & Source Gently Revealed on Hover */}
           <div className="flex items-center gap-1.5 pt-2.5 border-t border-[var(--border)]">
             <button
               type="button"
@@ -488,9 +492,11 @@ export const ArticleCard = memo(function ArticleCard({
               {showInlineTldr ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             </button>
 
-            {/* Compact Dual Vote Pill */}
+            {/* Compact Dual Vote Pill (Subtle at rest, crisp on hover or when voted) */}
             <div
-              className="inline-flex items-center rounded-lg border border-[var(--border)] bg-black/5 dark:bg-white/[0.04] p-0.5 text-[10px] font-mono shrink-0"
+              className={`inline-flex items-center rounded-lg border border-[var(--border)] bg-black/5 dark:bg-white/[0.04] p-0.5 text-[10px] font-mono shrink-0 transition-opacity ${
+                pulse.userVote ? 'opacity-100' : 'opacity-85 sm:opacity-45 sm:group-hover:opacity-100 focus-within:opacity-100'
+              }`}
               onClick={(e) => e.stopPropagation()}
             >
               <button
@@ -525,7 +531,7 @@ export const ArticleCard = memo(function ArticleCard({
               href={article.link}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-2.5 py-2 rounded-lg border border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--accent)]/40 transition-colors flex items-center justify-center shrink-0"
+              className="px-2 py-2 rounded-lg border border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--accent)]/40 transition-all flex items-center justify-center shrink-0 opacity-85 sm:opacity-35 sm:group-hover:opacity-100 focus-visible:opacity-100"
               title={`Open original article on ${outlet.name}`}
             >
               <ExternalLink className="w-3.5 h-3.5" />

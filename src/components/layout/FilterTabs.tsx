@@ -68,6 +68,8 @@ interface FilterTabsProps {
   showBrief: boolean;
   signalOnly: boolean;
   hiddenFluffCount: number;
+  groupDuplicates?: boolean;
+  hiddenDuplicateCount?: number;
   mode: AppMode;
   viewMode: ViewLayoutMode;
   onSetFilter: (filterId: string) => void;
@@ -76,6 +78,7 @@ interface FilterTabsProps {
   onToggleBrief: () => void;
   onToggleViewMode: () => void;
   onToggleSignalOnly: () => void;
+  onToggleGroupDuplicates?: () => void;
   onPlaySavedQueue?: () => void;
 }
 
@@ -96,6 +99,8 @@ export function FilterTabs({
   showBrief,
   signalOnly,
   hiddenFluffCount,
+  groupDuplicates = true,
+  hiddenDuplicateCount = 0,
   mode,
   viewMode,
   onSetFilter,
@@ -104,6 +109,7 @@ export function FilterTabs({
   onToggleBrief,
   onToggleViewMode,
   onToggleSignalOnly,
+  onToggleGroupDuplicates,
   onPlaySavedQueue,
 }: FilterTabsProps) {
   const [openMenu, setOpenMenu] = useState<'topic' | 'region' | 'trending' | null>(null);
@@ -434,7 +440,7 @@ export function FilterTabs({
                               <span className="truncate font-bold">{reg.label}</span>
                               {isHottest && (
                                 <span
-                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[8.5px] font-mono font-black bg-amber-500/20 text-amber-400 border border-amber-500/40 shrink-0"
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-[1px] rounded text-[8.5px] font-mono font-black bg-amber-500/20 text-amber-400 border border-amber-500/40 shrink-0"
                                   title={`${reg.label} has the highest breaking story velocity right now (${recentCount} fresh)`}
                                 >
                                   <Flame className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
@@ -782,6 +788,34 @@ export function FilterTabs({
             >
               <Play className="w-3 h-3 fill-current" />
               <span>PLAY SAVED</span>
+            </button>
+          )}
+
+          {/* Techmeme-Style Story Deduplication Toggle */}
+          {onToggleGroupDuplicates && (
+            <button
+              type="button"
+              onClick={onToggleGroupDuplicates}
+              className={`fp shrink-0 !py-1.5 !px-2 !text-[10.5px] flex items-center gap-1 transition-all cursor-pointer ${
+                groupDuplicates
+                  ? mode === 'world'
+                    ? 'border-blue-500/55 bg-blue-500/15 text-blue-500 dark:text-blue-400 shadow-sm'
+                    : 'border-cyan-500/55 bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 shadow-sm'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-cyan-500/40'
+              }`}
+              title={
+                groupDuplicates
+                  ? `Grouped Stories ON (${hiddenDuplicateCount} duplicate wires collapsed into +WIRES compare bars). Click to expand all wires.`
+                  : 'Group Duplicate Stories: combine multi-outlet coverage of the same event into 1 clean card'
+              }
+            >
+              <Layers className="w-3 h-3" />
+              <span>GROUPED</span>
+              {groupDuplicates && hiddenDuplicateCount > 0 && (
+                <span className="text-[9.5px] font-mono px-1 py-0.5 rounded-full leading-none bg-black/15 dark:bg-white/15">
+                  -{hiddenDuplicateCount}
+                </span>
+              )}
             </button>
           )}
 

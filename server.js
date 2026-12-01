@@ -174,6 +174,164 @@ const MIME_TYPES = {
 let marketCache = { data: null, timestamp: 0 };
 // In-memory cache for RSS feeds (3-minute TTL)
 const newsFeedCache = new Map();
+// In-memory cache for /api/extract clean-reader articles (15-minute TTL)
+const localExtractCache = new Map();
+// In-memory live community crowd vote store for /api/community
+const localCommunityStore = new Map();
+
+function decodeHtmlLocal(str) {
+  return String(str || '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&mdash;/gi, '—')
+    .replace(/&ndash;/gi, '–')
+    .replace(/&hellip;/gi, '…')
+    .replace(/&lsquo;|&rsquo;/gi, "'")
+    .replace(/&ldquo;|&rdquo;/gi, '"')
+    .replace(/&#(\d+);/g, (_, num) => {
+      const code = Number(num);
+      return Number.isFinite(code) && code > 0 && code < 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code < 0x10ffff ? String.fromCodePoint(code) : '';
+    });
+}
+
+function extractCleanArticleLocal(html, finalUrl) {
+  const cleanNoise = (s) => String(s || '').replace(/\s*,\s*external\b/gi, '').replace(/\s+\./g, '.').replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim();
+  const stripHtml = (s) => cleanNoise(decodeHtmlLocal(s.replace(/<[^>]+>/g, ' ')));
+  const boilerplate = [
+    /^(subscribe|sign up|log in|login|register|advertisement|sponsored|read more|related:|share this|follow us|download the app|get the app|cookie|privacy policy|terms of service|all rights reserved|copyright ©)/i,
+    /\b(sign up for our newsletter|subscribe to our newsletter|enter your email|manage your cookies|accept all cookies|javascript is disabled|enable javascript)\b/i,
+    /^(photo:|image:|credit:|source:|getty images|reuters\/|ap photo)/i,
+  ];
+  const isJunk = (t) => t.length < 38 || t.split(/\s+/).length < 7 || boilerplate.some(re => re.test(t));
+
+  const getMeta = (key) => {
+    const esc = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m =
+      html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${esc}["'][^>]+content=["']([^"']+)["']`, 'i')) ||
+      html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${esc}["']`, 'i'));
+    return m && m[1] ? decodeHtmlLocal(m[1]).trim() : '';
+  };
+
+  let ldBody = '';
+  let ldAuthor = '';
+  let ldImage = '';
+  let ldHeadline = '';
+  let ldPublished = '';
+
+  const inspectLd = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(inspectLd); return; }
+    if (Array.isArray(node['@graph'])) node['@graph'].forEach(inspectLd);
+    const typeVal = Array.isArray(node['@type']) ? node['@type'].join(' ') : String(node['@type'] || '');
+    if (!/article|news|report|blogposting/i.test(typeVal) && typeof node.articleBody !== 'string') return;
+    if (typeof node.articleBody === 'string' && node.articleBody.length > ldBody.length) {
+      ldBody = decodeHtmlLocal(node.articleBody).trim();
+    }
+    if (!ldHeadline && typeof node.headline === 'string') ldHeadline = decodeHtmlLocal(node.headline).trim();
+    if (!ldPublished && typeof node.datePublished === 'string') ldPublished = node.datePublished.trim();
+    if (!ldAuthor && node.author) {
+      if (typeof node.author === 'string') ldAuthor = node.author.trim();
+      else if (Array.isArray(node.author)) {
+        const names = node.author.map(a => (typeof a === 'string' ? a : a?.name)).filter(n => typeof n === 'string' && n.trim());
+        if (names.length > 0) ldAuthor = names.slice(0, 3).join(', ');
+      } else if (typeof node.author.name === 'string') ldAuthor = node.author.name.trim();
+    }
+    if (!ldImage && node.image) {
+      if (typeof node.image === 'string') ldImage = node.image.trim();
+      else if (Array.isArray(node.image)) ldImage = typeof node.image[0] === 'string' ? node.image[0] : (node.image[0]?.url || '');
+      else if (typeof node.image.url === 'string') ldImage = node.image.url.trim();
+    }
+  };
+
+  const ldRe = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let ldMatch;
+  while ((ldMatch = ldRe.exec(html)) !== null) {
+    try { inspectLd(JSON.parse(ldMatch[1].trim())); } catch {}
+  }
+
+  let paragraphs = [];
+  if (ldBody.length >= 320) {
+    const explicit = ldBody.replace(/\r\n/g, '\n').split(/\n{2,}/).map(p => p.replace(/\s+/g, ' ').trim()).filter(p => !isJunk(p));
+    if (explicit.length >= 2) {
+      paragraphs = explicit.slice(0, 18);
+    } else {
+      const sentences = ldBody.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z0-9"“'])/).map(s => s.trim()).filter(Boolean);
+      let buf = [];
+      let chars = 0;
+      for (const s of sentences) {
+        buf.push(s);
+        chars += s.length;
+        if (buf.length >= 3 || chars >= 320) {
+          paragraphs.push(buf.join(' '));
+          buf = [];
+          chars = 0;
+          if (paragraphs.length >= 16) break;
+        }
+      }
+      if (buf.length > 0 && paragraphs.length < 16) paragraphs.push(buf.join(' '));
+    }
+  }
+
+  if (paragraphs.length < 2) {
+    const sanitized = html
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<(script|style|noscript|svg|iframe|nav|header|footer|aside|form|button|figure|figcaption)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+    const artMatch = sanitized.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
+    const mainMatch = sanitized.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
+    const scope = (artMatch && artMatch[1].length > 300 ? artMatch[1] : '') || (mainMatch && mainMatch[1].length > 300 ? mainMatch[1] : '') || sanitized;
+    const pRe = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
+    const seen = new Set();
+    const domParas = [];
+    let pm;
+    while ((pm = pRe.exec(scope)) !== null) {
+      const txt = stripHtml(pm[1]);
+      if (isJunk(txt)) continue;
+      const key = txt.toLowerCase().slice(0, 60);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      domParas.push(txt);
+      if (domParas.length >= 18) break;
+    }
+    if (domParas.join(' ').length > paragraphs.join(' ').length) {
+      paragraphs = domParas;
+    }
+  }
+
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = ldHeadline || getMeta('og:title') || getMeta('twitter:title') || (titleMatch ? stripHtml(titleMatch[1]) : '');
+  const byline = (ldAuthor || getMeta('author') || getMeta('article:author') || '').slice(0, 120);
+  let image = getMeta('og:image') || getMeta('twitter:image') || ldImage || '';
+  if (image.startsWith('http://')) image = image.replace(/^http:\/\//i, 'https://');
+  const publishedAt = ldPublished || getMeta('article:published_time') || '';
+  paragraphs = paragraphs.map(cleanNoise).filter(Boolean);
+  const fullText = paragraphs.join('\n\n');
+  const wordCount = fullText ? fullText.split(/\s+/).filter(Boolean).length : 0;
+  const readingMinutes = Math.max(1, Math.min(18, Math.round(wordCount / 215)));
+  let sourceHost = '';
+  try { sourceHost = new URL(finalUrl).hostname.replace(/^www\./i, ''); } catch {}
+
+  return {
+    ok: paragraphs.length > 0 && wordCount >= 45,
+    title,
+    byline,
+    image,
+    publishedAt,
+    paragraphs,
+    fullText,
+    wordCount,
+    readingMinutes,
+    sourceUrl: finalUrl,
+    sourceHost,
+  };
+}
 
 async function fetchMarketQuotes() {
   const symbols = [
@@ -414,7 +572,7 @@ const server = http.createServer(async (req, res) => {
 
   // Set global CORS headers
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
 
   if (req.method === 'OPTIONS') {
@@ -554,6 +712,192 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ error: 'Failed to fetch feed', details: err?.message || String(err) }));
     }
     return;
+  }
+
+  // API Route: /api/extract (SSRF-protected Full-Story Clean Reader)
+  if (pathname === '/api/extract') {
+    const targetUrl = parsedUrl.searchParams.get('url');
+    if (!targetUrl) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'URL query parameter is required' }));
+      return;
+    }
+    if (!isAllowedUrl(targetUrl)) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'Domain not permitted on clean-reader allowlist' }));
+      return;
+    }
+
+    const now = Date.now();
+    const cached = localExtractCache.get(targetUrl);
+    if (cached && now - cached.timestamp < 15 * 60 * 1000) {
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'public, max-age=900',
+        'X-Cache': 'HIT',
+      });
+      res.end(JSON.stringify({ ...cached.payload, cached: true }));
+      return;
+    }
+
+    try {
+      const fetchRes = await fetch(targetUrl, {
+        redirect: 'follow',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9',
+          'Referer': 'https://www.google.com/',
+        },
+        signal: AbortSignal.timeout(7000),
+      });
+
+      const finalUrl = fetchRes.url || targetUrl;
+      if (!isAllowedUrl(finalUrl)) {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Redirect destination not on allowlist' }));
+        return;
+      }
+
+      if (!fetchRes.ok) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: `Publisher returned HTTP ${fetchRes.status}`, sourceUrl: finalUrl }));
+        return;
+      }
+
+      const html = (await fetchRes.text()).slice(0, 650000);
+      const extracted = extractCleanArticleLocal(html, finalUrl);
+
+      if (localExtractCache.size >= 100 && !localExtractCache.has(targetUrl)) {
+        const oldest = localExtractCache.keys().next().value;
+        if (oldest) localExtractCache.delete(oldest);
+      }
+      localExtractCache.set(targetUrl, { payload: extracted, timestamp: Date.now() });
+
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'public, max-age=900',
+        'X-Cache': 'MISS',
+      });
+      res.end(JSON.stringify({ ...extracted, cached: false }));
+    } catch (err) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: err?.message || 'Unable to extract article', sourceUrl: targetUrl }));
+    }
+    return;
+  }
+
+  // API Route: /api/community (Live Cross-User Community Pulse & Daily 24h Call Crowd Score)
+  if (pathname === '/api/community') {
+    const sanitizeKey = (raw) => String(raw || '').trim().replace(/[^a-zA-Z0-9._:-]/g, '_').slice(0, 110);
+
+    if (req.method === 'GET') {
+      const type = parsedUrl.searchParams.get('type');
+      if (type === 'call') {
+        const mode = parsedUrl.searchParams.get('mode') === 'world' ? 'world' : 'crypto';
+        const day = sanitizeKey(parsedUrl.searchParams.get('day') || new Date().toISOString().slice(0, 10));
+        const key = `call:${mode}:${day}`;
+        const tally = localCommunityStore.get(key) || { up: 0, down: 0 };
+        const total = tally.up + tally.down;
+        const upPct = total > 0 ? Math.round((tally.up / total) * 100) : 50;
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({
+          ok: true, type: 'call', mode, day,
+          up: tally.up, down: tally.down, total, upPct, downPct: 100 - upPct,
+          live: true, persistent: true,
+        }));
+        return;
+      }
+
+      if (type === 'pulse') {
+        const rawIds = parsedUrl.searchParams.get('ids') || '';
+        const ids = rawIds.split(',').map(s => s.trim()).filter(Boolean).slice(0, 40);
+        const counts = {};
+        for (const id of ids) {
+          const tally = localCommunityStore.get(`pulse:${sanitizeKey(id)}`);
+          if (tally && (tally.up > 0 || tally.down > 0)) {
+            counts[id] = tally;
+          }
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ ok: true, type: 'pulse', counts, live: true, persistent: true }));
+        return;
+      }
+
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'Invalid community query type' }));
+      return;
+    }
+
+    if (req.method === 'POST') {
+      let rawBody = '';
+      req.on('data', chunk => {
+        if (rawBody.length < 16384) rawBody += chunk;
+      });
+      req.on('end', () => {
+        let body = null;
+        try {
+          body = rawBody ? JSON.parse(rawBody) : null;
+        } catch {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: 'Invalid JSON body' }));
+          return;
+        }
+
+        if (body && body.type === 'call') {
+          const mode = body.mode === 'world' ? 'world' : 'crypto';
+          const day = sanitizeKey(body.day || new Date().toISOString().slice(0, 10));
+          const direction = body.direction === 'down' ? 'down' : body.direction === 'up' ? 'up' : null;
+          if (!direction) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: 'Invalid direction' }));
+            return;
+          }
+          const key = `call:${mode}:${day}`;
+          const tally = { ...(localCommunityStore.get(key) || { up: 0, down: 0 }) };
+          if (direction === 'up') tally.up += 1;
+          else tally.down += 1;
+          localCommunityStore.set(key, tally);
+          const total = tally.up + tally.down;
+          const upPct = total > 0 ? Math.round((tally.up / total) * 100) : 50;
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({
+            ok: true, type: 'call', mode, day,
+            up: tally.up, down: tally.down, total, upPct, downPct: 100 - upPct,
+            live: true, persistent: true,
+          }));
+          return;
+        }
+
+        if (body && body.type === 'pulse') {
+          const articleId = typeof body.articleId === 'string' ? body.articleId.trim() : '';
+          if (!articleId) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: 'articleId is required' }));
+            return;
+          }
+          const prevVote = body.prevVote === 'up' || body.prevVote === 'down' ? body.prevVote : null;
+          const nextVote = body.nextVote === 'up' || body.nextVote === 'down' ? body.nextVote : null;
+          const key = `pulse:${sanitizeKey(articleId)}`;
+          const tally = { ...(localCommunityStore.get(key) || { up: 0, down: 0 }) };
+          if (prevVote === 'up' && tally.up > 0) tally.up -= 1;
+          if (prevVote === 'down' && tally.down > 0) tally.down -= 1;
+          if (nextVote === 'up') tally.up += 1;
+          if (nextVote === 'down') tally.down += 1;
+          localCommunityStore.set(key, tally);
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({
+            ok: true, type: 'pulse', articleId,
+            up: tally.up, down: tally.down, live: true, persistent: true,
+          }));
+          return;
+        }
+
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Unsupported community action' }));
+      });
+      return;
+    }
   }
 
   // Static File Serving from dist/

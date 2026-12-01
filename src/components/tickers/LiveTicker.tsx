@@ -1,12 +1,19 @@
-import React, { memo, useState, useEffect, useRef } from 'react';
-import { TickerToken } from '../../types';
+import React, { memo, useState, useEffect, useRef, useMemo } from 'react';
+import { Article, TickerToken } from '../../types';
 import { DEFAULT_TOKENS } from '../../config/assets';
+import {
+  TickerMoverPopover,
+  HoveredTickerData,
+  findTopHeadlinesForAsset,
+} from './TickerMoverPopover';
 
 const PRODUCT_IDS = Object.keys(DEFAULT_TOKENS);
 
 interface LiveTickerProps {
   activeQuery?: string;
+  articles?: Article[];
   onSelectSymbol?: (symbol: string) => void;
+  onOpenArticle?: (article: Article) => void;
   onBatchPriceTick?: (updates: Record<string, { price: number; change: number; formatted: string }>) => void;
 }
 
@@ -20,12 +27,68 @@ function formatCryptoPrice(rawPrice: number): string {
 
 export const LiveTicker = memo(function LiveTicker({
   activeQuery = '',
+  articles = [],
   onSelectSymbol,
+  onOpenArticle,
   onBatchPriceTick,
 }: LiveTickerProps) {
   const [tokens, setTokens] = useState<Record<string, TickerToken>>(DEFAULT_TOKENS);
+  const [hoveredTicker, setHoveredTicker] = useState<HoveredTickerData | null>(null);
+  const hoverOpenTimerRef = useRef<number | null>(null);
+  const hoverCloseTimerRef = useRef<number | null>(null);
   const onBatchRef = useRef(onBatchPriceTick);
   onBatchRef.current = onBatchPriceTick;
+
+  const clearHoverTimers = () => {
+    if (hoverOpenTimerRef.current !== null) {
+      window.clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    const closeOnScroll = () => setHoveredTicker(null);
+    window.addEventListener('scroll', closeOnScroll, { passive: true });
+    return () => {
+      clearHoverTimers();
+      window.removeEventListener('scroll', closeOnScroll);
+    };
+  }, []);
+
+  const handlePillEnter = (t: TickerToken, el: HTMLElement) => {
+    if (typeof window !== 'undefined' && window.matchMedia && !window.matchMedia('(hover: hover)').matches) {
+      return;
+    }
+    clearHoverTimers();
+    const rect = el.getBoundingClientRect();
+    hoverOpenTimerRef.current = window.setTimeout(() => {
+      setHoveredTicker({
+        symbol: t.symbol,
+        filterSymbol: t.symbol,
+        name: t.name,
+        formatted: t.formatted,
+        change24h: t.change24h,
+        rect,
+        placement: 'below',
+      });
+    }, 130);
+  };
+
+  const handlePillLeave = () => {
+    clearHoverTimers();
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      setHoveredTicker(null);
+    }, 220);
+  };
+
+  const hoveredHeadlines = useMemo(
+    () => (hoveredTicker ? findTopHeadlinesForAsset(hoveredTicker.symbol, articles, 2) : []),
+    [hoveredTicker?.symbol, articles]
+  );
 
   // Buffer high-frequency Coinbase WS messages and flush cleanly in batches
   const uiPendingRef = useRef<Record<string, { price: number; open: number; change: number; formatted: string; sym: string }>>({});
@@ -83,19 +146,20 @@ export const LiveTicker = memo(function LiveTicker({
               const rawPrice = parseFloat(data.price);
               const sym = id.split('-')[0];
               const formatted = formatCryptoPrice(rawPrice);
-              let computedChange = 0;
+              const fallbackToken = DEFAULT_TOKENS[id];
+              const open = parseFloat(data.open_24h) || fallbackToken?.open24h || rawPrice;
+              const computedChange = open ? ((rawPrice - open) / open) * 100 : (fallbackToken?.change24h ?? 0);
               setTokens(prev => {
                 const current = prev[id];
                 if (!current) return prev;
-                const open = parseFloat(data.open_24h) || current.open24h || rawPrice;
-                const change = open ? ((rawPrice - open) / open) * 100 : current.change24h;
-                computedChange = change;
+                const prevOpen = parseFloat(data.open_24h) || current.open24h || rawPrice;
+                const change = prevOpen ? ((rawPrice - prevOpen) / prevOpen) * 100 : current.change24h;
                 return {
                   ...prev,
                   [id]: {
                     ...current,
                     price: rawPrice,
-                    open24h: open,
+                    open24h: prevOpen,
                     change24h: change,
                     formatted,
                   }
@@ -246,43 +310,74 @@ export const LiveTicker = memo(function LiveTicker({
   const cleanActive = activeQuery.trim().replace(/^\$/, '').toLowerCase();
 
   return (
-    <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-1">
-      {(Object.values(tokens) as TickerToken[]).map((t) => {
-        const isUp = t.change24h >= 0;
-        const isSelected = cleanActive === t.symbol.toLowerCase();
-        return (
-          <button
-            type="button"
-            key={t.symbol}
-            onClick={() => onSelectSymbol?.(t.symbol)}
-            title={
-              isSelected
-                ? `Filtering by ${t.symbol} — click again to clear`
-                : `Click to filter news mentioning ${t.symbol}`
-            }
-            className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-md border text-xs font-mono shrink-0 transition-all cursor-pointer active:scale-95 ${
-              isSelected
-                ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--ink)] ring-1 ring-[var(--accent)] shadow-sm'
-                : t.flash === 'up'
-                  ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400'
-                  : t.flash === 'down'
-                    ? 'bg-rose-500/20 border-rose-500 text-rose-400'
-                    : 'bg-[var(--surface)] border-[var(--border)] hover:border-[var(--accent)]/60 text-[var(--ink)]'
-            }`}
-          >
-            <span className={`font-bold ${isSelected ? 'text-[var(--accent)]' : ''}`}>{t.symbol}</span>
-            <span className="font-semibold">{t.formatted}</span>
-            <span
-              className={`text-[10px] font-bold flex items-center ${
-                isUp ? 'text-emerald-400' : 'text-rose-500'
+    <>
+      <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-1">
+        {(Object.values(tokens) as TickerToken[]).map((t) => {
+          const isUp = t.change24h >= 0;
+          const isBigMover = Math.abs(t.change24h) >= 2;
+          const isSelected = cleanActive === t.symbol.toLowerCase();
+          return (
+            <button
+              type="button"
+              key={t.symbol}
+              onClick={() => {
+                clearHoverTimers();
+                setHoveredTicker(null);
+                onSelectSymbol?.(t.symbol);
+              }}
+              onMouseEnter={(e) => handlePillEnter(t, e.currentTarget)}
+              onMouseLeave={handlePillLeave}
+              title={
+                isSelected
+                  ? `Filtering by ${t.symbol} — click again to clear`
+                  : isBigMover
+                    ? `Big Mover (${isUp ? '+' : ''}${t.change24h.toFixed(2)}%) — hover for driving headlines or click to filter`
+                    : `Hover for ${t.symbol} headlines or click to filter news`
+              }
+              className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-md border text-xs font-mono shrink-0 transition-all cursor-pointer active:scale-95 ${
+                isSelected
+                  ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--ink)] ring-1 ring-[var(--accent)] shadow-sm'
+                  : t.flash === 'up'
+                    ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400'
+                    : t.flash === 'down'
+                      ? 'bg-rose-500/20 border-rose-500 text-rose-400'
+                      : isBigMover
+                        ? isUp
+                          ? 'bg-emerald-500/10 border-emerald-500/45 hover:border-emerald-400 text-[var(--ink)] shadow-sm'
+                          : 'bg-rose-500/10 border-rose-500/45 hover:border-rose-400 text-[var(--ink)] shadow-sm'
+                        : 'bg-[var(--surface)] border-[var(--border)] hover:border-[var(--accent)]/60 text-[var(--ink)]'
               }`}
             >
-              {isUp ? '▲' : '▼'}
-              {Math.abs(t.change24h).toFixed(2)}%
-            </span>
-          </button>
-        );
-      })}
-    </div>
+              {isBigMover && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full animate-pulse shrink-0 ${
+                    isUp ? 'bg-emerald-400' : 'bg-rose-500'
+                  }`}
+                />
+              )}
+              <span className={`font-bold ${isSelected ? 'text-[var(--accent)]' : ''}`}>{t.symbol}</span>
+              <span className="font-semibold">{t.formatted}</span>
+              <span
+                className={`text-[10px] font-bold flex items-center ${
+                  isUp ? 'text-emerald-400' : 'text-rose-500'
+                }`}
+              >
+                {isUp ? '▲' : '▼'}
+                {Math.abs(t.change24h).toFixed(2)}%
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <TickerMoverPopover
+        data={hoveredTicker}
+        headlines={hoveredHeadlines}
+        onMouseEnter={clearHoverTimers}
+        onMouseLeave={handlePillLeave}
+        onOpenArticle={onOpenArticle}
+        onFilterSymbol={onSelectSymbol}
+      />
+    </>
   );
 });

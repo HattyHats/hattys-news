@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, ExternalLink, TrendingUp, TrendingDown } from 'lucide-react';
 import { FearGreedData } from '../../types';
@@ -16,6 +16,9 @@ export function FearGreedModal({
   fearGreed,
   isDark,
 }: FearGreedModalProps) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!isOpen) return;
     const originalOverflow = document.body.style.overflow;
@@ -23,7 +26,7 @@ export function FearGreedModal({
     document.body.style.overflow = 'hidden';
     document.body.style.touchAction = 'none';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
 
@@ -32,7 +35,7 @@ export function FearGreedModal({
       document.body.style.touchAction = originalTouchAction;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

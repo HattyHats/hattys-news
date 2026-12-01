@@ -6,6 +6,7 @@ export interface StoryPulseData {
   upVotes: number;
   downVotes: number;
   totalVotes: number;
+  liveCrowdVotes: number;
   upPct: number;
   downPct: number;
   userVote: PulseVote | null;
@@ -67,7 +68,8 @@ export function computeStoryPulse(
   article: Pick<Article, 'id' | 'title' | 'snippet' | 'mode'>,
   fallbackMode: AppMode,
   userVote: PulseVote | null,
-  clusterBonus: number = 0
+  clusterBonus: number = 0,
+  liveCrowd?: { up: number; down: number } | null
 ): StoryPulseData {
   const effectiveMode = article.mode || fallbackMode;
   const text = `${article.title} ${article.snippet || ''}`;
@@ -98,14 +100,26 @@ export function computeStoryPulse(
 
   let upVotes = Math.max(1, Math.round(baseTotal * baseUpRatio));
   let downVotes = Math.max(1, baseTotal - upVotes);
+  const liveCrowdVotes = liveCrowd ? Math.max(0, (liveCrowd.up || 0) + (liveCrowd.down || 0)) : 0;
 
-  if (userVote === 'up') {
-    upVotes += 1;
-  } else if (userVote === 'down') {
-    downVotes += 1;
+  if (liveCrowd && liveCrowdVotes > 0) {
+    // Once real cross-user crowd votes arrive from Netlify Blobs / /api/community, blend them heavily (or display purely when >= 8 real votes)
+    if (liveCrowdVotes >= 8) {
+      upVotes = Math.max(0, liveCrowd.up);
+      downVotes = Math.max(0, liveCrowd.down);
+    } else {
+      upVotes += Math.max(0, liveCrowd.up);
+      downVotes += Math.max(0, liveCrowd.down);
+    }
+  } else {
+    if (userVote === 'up') {
+      upVotes += 1;
+    } else if (userVote === 'down') {
+      downVotes += 1;
+    }
   }
 
-  const totalVotes = upVotes + downVotes;
+  const totalVotes = Math.max(1, upVotes + downVotes);
   const upPct = Math.round((upVotes / totalVotes) * 100);
   const downPct = 100 - upPct;
 
@@ -116,6 +130,7 @@ export function computeStoryPulse(
     upVotes,
     downVotes,
     totalVotes,
+    liveCrowdVotes,
     upPct,
     downPct,
     userVote,

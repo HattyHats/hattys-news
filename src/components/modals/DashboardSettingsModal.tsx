@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { X, SlidersHorizontal, ArrowUp, ArrowDown, Eye, EyeOff, RotateCcw, Check, Volume2, Pin } from 'lucide-react';
 import { AppMode, DashboardSettings } from '../../types';
@@ -30,16 +30,24 @@ export function DashboardSettingsModal({
   onChangeVoiceUri,
 }: DashboardSettingsModalProps) {
   const [activeTab, setActiveTab] = useState<AppMode>(mode);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Sync tab to active app mode only when opening the modal (not on background parent ticks)
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(mode);
+    }
+  }, [isOpen, mode]);
 
   useEffect(() => {
     if (!isOpen) return;
-    setActiveTab(mode);
     const originalOverflow = document.body.style.overflow;
     const originalTouchAction = document.body.style.touchAction;
     document.body.style.overflow = 'hidden';
     document.body.style.touchAction = 'none';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
 
@@ -48,7 +56,7 @@ export function DashboardSettingsModal({
       document.body.style.touchAction = originalTouchAction;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen, mode, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -244,9 +252,11 @@ export function DashboardSettingsModal({
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="text-sm shrink-0">{cat.icon}</span>
                       <span className="font-bold text-[var(--ink)] truncate">{cat.label}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-full leading-none bg-black/10 dark:bg-white/10 text-[var(--ink-muted)] shrink-0">
-                        {count}
-                      </span>
+                      {activeTab === mode && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-full leading-none bg-black/10 dark:bg-white/10 text-[var(--ink-muted)] shrink-0">
+                          {count}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5">

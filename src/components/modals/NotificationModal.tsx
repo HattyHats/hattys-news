@@ -1,6 +1,7 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { X, Bell, BellRing, BellOff, Zap, Smartphone, ShieldCheck, ExternalLink } from 'lucide-react';
+import { X, Bell, BellRing, BellOff, Zap, Smartphone, ShieldCheck, ExternalLink, Star, Plus } from 'lucide-react';
+import { AppMode } from '../../types';
 
 export function NotificationModal({
   isOpen,
@@ -8,7 +9,13 @@ export function NotificationModal({
   isEnabled,
   permission,
   onToggle,
-  onTest
+  onTest,
+  mode = 'crypto',
+  radarOnlyAlerts = false,
+  onToggleRadarOnlyAlerts,
+  radarTerms = [],
+  onAddRadarTerm,
+  onRemoveRadarTerm,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -16,7 +23,17 @@ export function NotificationModal({
   permission: NotificationPermission | 'unsupported';
   onToggle: () => void;
   onTest: () => void;
+  mode?: AppMode;
+  radarOnlyAlerts?: boolean;
+  onToggleRadarOnlyAlerts?: () => void;
+  radarTerms?: string[];
+  onAddRadarTerm?: (term: string) => void;
+  onRemoveRadarTerm?: (term: string) => void;
 }) {
+  const [quickTerm, setQuickTerm] = useState('');
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!isOpen) return;
     const originalOverflow = document.body.style.overflow;
@@ -24,7 +41,7 @@ export function NotificationModal({
     document.body.style.overflow = 'hidden';
     document.body.style.touchAction = 'none';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
 
@@ -33,7 +50,7 @@ export function NotificationModal({
       document.body.style.touchAction = originalTouchAction;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -140,6 +157,101 @@ export function NotificationModal({
               </p>
             </div>
           </div>
+
+          {/* Feature 8: Personal Radar Push Alerts ("Alert Me Only On My Desk Topics") */}
+          {onToggleRadarOnlyAlerts && (
+            <div className="mb-5 p-3.5 rounded-xl border border-cyan-500/35 bg-cyan-500/8 text-left space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 font-mono text-xs font-black text-cyan-400 uppercase tracking-wider">
+                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />
+                    <span>ALERT ONLY ON MY DESK KEYWORDS</span>
+                  </div>
+                  <p className="text-[11px] text-[var(--ink-muted)] font-sans mt-0.5 leading-snug">
+                    Turn Hatty&apos;s News into your personal Bloomberg alert wire — fire push alerts exclusively when your tracked {mode === 'world' ? 'global' : 'crypto'} keywords hit the wire.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={radarOnlyAlerts}
+                  onClick={onToggleRadarOnlyAlerts}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                    radarOnlyAlerts
+                      ? 'bg-cyan-500 border-cyan-400'
+                      : 'bg-black/30 dark:bg-white/10 border-[var(--border)]'
+                  }`}
+                  title={radarOnlyAlerts ? 'Alerting only on My Desk keywords' : 'Alerting on all major breaking stories'}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                      radarOnlyAlerts ? 'translate-x-5' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Active Radar Terms + Inline Quick Add */}
+              <div className="pt-2 border-t border-cyan-500/20 space-y-2">
+                {radarTerms.length > 0 ? (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {radarTerms.map(term => (
+                      <span
+                        key={term}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 font-mono text-[10.5px] font-bold"
+                      >
+                        <span>{term.toUpperCase()}</span>
+                        {onRemoveRadarTerm && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveRadarTerm(term)}
+                            aria-label={`Remove ${term}`}
+                            className="hover:text-rose-400 cursor-pointer"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[10.5px] font-mono text-amber-400">
+                    {radarOnlyAlerts
+                      ? 'Add at least 1 keyword below (e.g. Solana, Tariffs, NVDA) to receive targeted My Desk alerts.'
+                      : 'No My Desk keywords pinned yet — add topics below anytime.'}
+                  </p>
+                )}
+
+                {onAddRadarTerm && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!quickTerm.trim()) return;
+                      onAddRadarTerm(quickTerm.trim());
+                      setQuickTerm('');
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      value={quickTerm}
+                      onChange={(e) => setQuickTerm(e.target.value)}
+                      placeholder={mode === 'world' ? 'Add alert topic (e.g. Tariffs, NVDA, Iran)...' : 'Add alert topic (e.g. Solana, ETF, Airdrop)...'}
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--bg)] border border-[var(--border)] focus:border-cyan-400 text-[11px] font-mono text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)]"
+                    />
+                    <button
+                      type="submit"
+                      className="px-2.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-mono text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>ADD</span>
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+          )}
 
           {permission === 'denied' && (
             <div className="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-500 dark:text-rose-400 text-xs font-mono text-left">
