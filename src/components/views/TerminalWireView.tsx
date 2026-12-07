@@ -108,7 +108,7 @@ export const TerminalWireView = memo(function TerminalWireView({
             const detectedAssets = dashboardSettings.showAssetTags
               ? detectAssetsInArticle(art.title, art.snippet, marketQuotes, mode)
               : [];
-            const pulse = computeStoryPulse(art, mode, pulseVotes[art.id] || null, related.length, livePulseCounts[art.id] || null);
+            const pulse = computeStoryPulse(art, mode, pulseVotes[art.id] || null, livePulseCounts[art.id] || null);
 
             return (
               <React.Fragment key={art.id || idx}>
@@ -212,7 +212,7 @@ export const TerminalWireView = memo(function TerminalWireView({
                             className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded leading-none bg-[var(--accent)]/10 text-[var(--accent)] border border-[var(--accent)]/30 hover:bg-[var(--accent)]/20 transition-colors cursor-pointer"
                             title={`Filter for ${ast.symbol}`}
                           >
-                            ${ast.symbol} {ast.formatted}
+                            ${ast.symbol}{ast.formatted ? ` ${ast.formatted}` : ''}
                           </button>
                         ))}
                       </div>
@@ -241,10 +241,10 @@ export const TerminalWireView = memo(function TerminalWireView({
                             ? 'bg-emerald-500/25 text-emerald-400'
                             : 'text-emerald-500 dark:text-emerald-400 hover:bg-emerald-500/10'
                         }`}
-                        title={`Vote ${pulse.upLabel}`}
+                        title={pulse.hasVotes ? `Vote ${pulse.upLabel} (${pulse.upVotes} of ${pulse.totalVotes})` : `Vote ${pulse.upLabel} — no crowd votes yet`}
                       >
                         <TrendingUp className="w-2.5 h-2.5" />
-                        <span>{pulse.upPct}%</span>
+                        <span>{pulse.hasVotes ? `${pulse.upPct}%` : '—'}</span>
                       </button>
                       <button
                         type="button"
@@ -254,9 +254,9 @@ export const TerminalWireView = memo(function TerminalWireView({
                             ? 'bg-rose-500/25 text-rose-400'
                             : 'text-rose-500 dark:text-rose-400 hover:bg-rose-500/10'
                         }`}
-                        title={`Vote ${pulse.downLabel}`}
+                        title={pulse.hasVotes ? `Vote ${pulse.downLabel} (${pulse.downVotes} of ${pulse.totalVotes})` : `Vote ${pulse.downLabel} — no crowd votes yet`}
                       >
-                        <span>{pulse.downPct}%</span>
+                        <span>{pulse.hasVotes ? `${pulse.downPct}%` : '—'}</span>
                         <TrendingDown className="w-2.5 h-2.5" />
                       </button>
                     </div>

@@ -115,10 +115,10 @@ export const ArticleCard = memo(function ArticleCard({
     [dashboardSettings.showAssetTags, article.title, article.snippet, marketQuotes, cardMode]
   );
 
-  // Feature 3: Community Sentiment Pulse (blends live cross-user votes when available)
+  // Feature 3: Community Sentiment Pulse (real cross-user votes only — never synthesised)
   const pulse = useMemo(
-    () => computeStoryPulse(article, cardMode, userVote, relatedSources.length, liveCrowd),
-    [article, cardMode, userVote, relatedSources.length, liveCrowd]
+    () => computeStoryPulse(article, cardMode, userVote, liveCrowd),
+    [article, cardMode, userVote, liveCrowd]
   );
 
   // Feature 4B: Coverage Velocity Meter across independent outlets & regional desks
@@ -507,10 +507,10 @@ export const ArticleCard = memo(function ArticleCard({
                     ? 'bg-emerald-500/25 text-emerald-400'
                     : 'text-emerald-500/90 dark:text-emerald-400/90 hover:bg-emerald-500/15'
                 }`}
-                title={`Vote ${pulse.upLabel} (${pulse.upVotes} votes)`}
+                title={pulse.hasVotes ? `Vote ${pulse.upLabel} (${pulse.upVotes} of ${pulse.totalVotes} votes)` : `Vote ${pulse.upLabel} — no crowd votes yet`}
               >
                 <TrendingUp className="w-3 h-3" />
-                <span>{pulse.upPct}%</span>
+                <span>{pulse.hasVotes ? `${pulse.upPct}%` : '—'}</span>
               </button>
               <button
                 type="button"
@@ -520,9 +520,9 @@ export const ArticleCard = memo(function ArticleCard({
                     ? 'bg-rose-500/25 text-rose-400'
                     : 'text-rose-500/90 dark:text-rose-400/90 hover:bg-rose-500/15'
                 }`}
-                title={`Vote ${pulse.downLabel} (${pulse.downVotes} votes)`}
+                title={pulse.hasVotes ? `Vote ${pulse.downLabel} (${pulse.downVotes} of ${pulse.totalVotes} votes)` : `Vote ${pulse.downLabel} — no crowd votes yet`}
               >
-                <span>{pulse.downPct}%</span>
+                <span>{pulse.hasVotes ? `${pulse.downPct}%` : '—'}</span>
                 <TrendingDown className="w-3 h-3" />
               </button>
             </div>

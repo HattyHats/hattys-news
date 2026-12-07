@@ -131,7 +131,7 @@ export function TickerMoverPopover({
             }`}
           />
           <span className="font-mono text-[10.5px] font-black uppercase tracking-wider whitespace-nowrap">
-            {isBigMover ? `WHY ${data.symbol} IS MOVING` : `${data.symbol} MARKET PULSE`}
+            {isBigMover ? `HEADLINES MENTIONING ${data.symbol}` : `${data.symbol} MARKET PULSE`}
           </span>
         </div>
 
@@ -142,7 +142,10 @@ export function TickerMoverPopover({
               : 'bg-rose-500/15 text-rose-400 border border-rose-500/35'
           }`}
         >
-          {data.formatted} ({isUp ? '+' : ''}{data.change24h.toFixed(2)}%)
+          {data.formatted}
+          {Number.isFinite(data.change24h) && data.change24h !== 0 && data.formatted !== '—'
+            ? ` (${isUp ? '+' : ''}${data.change24h.toFixed(2)}%)`
+            : ''}
         </span>
       </div>
 

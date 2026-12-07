@@ -709,39 +709,18 @@ export default function App() {
     });
   }, []);
 
-  // Unified Real-Time Market Quotes (Single Central Source of Truth)
-  const [marketQuotes, setMarketQuotes] = useState<Record<string, { price: number; change24h: number; formatted: string }>>({
-    BTC: { price: 91420.50, change24h: 2.15, formatted: '$91,420.50' },
-    ETH: { price: 3340.20, change24h: 1.84, formatted: '$3,340.20' },
-    SOL: { price: 102.26, change24h: 0.09, formatted: '$102.26' },
-    XRP: { price: 1.3020, change24h: 1.01, formatted: '$1.3020' },
-    DOGE: { price: 0.0778, change24h: -0.87, formatted: '$0.0778' },
-    BNB: { price: 684.20, change24h: -1.58, formatted: '$684.20' },
-    ADA: { price: 0.4210, change24h: 0.85, formatted: '$0.4210' },
-    AVAX: { price: 24.80, change24h: 1.42, formatted: '$24.80' },
-    LINK: { price: 14.65, change24h: 2.10, formatted: '$14.65' },
-    NEAR: { price: 3.11, change24h: -11.09, formatted: '$3.11' },
-    SUI: { price: 2.18, change24h: 3.40, formatted: '$2.18' },
-    OIL_CRUDE: { price: 103.27, change24h: 3.82, formatted: '$103.27' },
-    OIL_BRENT: { price: 111.70, change24h: 2.80, formatted: '$111.70' },
-    GOLD: { price: 4007.90, change24h: -1.29, formatted: '$4,007.90' },
-    SILVER: { price: 53.95, change24h: -1.92, formatted: '$53.95' },
-    NAT_GAS: { price: 3.05, change24h: -3.36, formatted: '$3.05' },
-    COPPER: { price: 6.51, change24h: 1.72, formatted: '$6.51' },
-    URANIUM: { price: 82.50, change24h: 1.23, formatted: '$82.50' },
-    NVDA: { price: 210.96, change24h: -0.59, formatted: '$210.96' },
-    AAPL: { price: 347.73, change24h: -0.14, formatted: '$347.73' },
-    MSFT: { price: 468.50, change24h: 0.74, formatted: '$468.50' },
-    AMZN: { price: 229.40, change24h: 1.12, formatted: '$229.40' },
-    GOOGL: { price: 198.60, change24h: 0.53, formatted: '$198.60' },
-    TSLA: { price: 372.22, change24h: -0.63, formatted: '$372.22' },
-    META: { price: 618.30, change24h: 0.91, formatted: '$618.30' },
-    SPY: { price: 759.97, change24h: -0.52, formatted: '$759.97' },
-    QQQ: { price: 704.40, change24h: -0.01, formatted: '$704.40' },
-    DIA: { price: 521.37, change24h: -1.24, formatted: '$521.37' },
+  // Unified Real-Time Market Quotes (Single Central Source of Truth).
+  // Starts empty on purpose: the UI shows "—" until /api/market or the Coinbase feed
+  // returns a real quote. Never seed this with illustrative numbers.
+  const [marketQuotes, setMarketQuotes] = useState<Record<string, { price: number; change24h: number; formatted: string }>>({});
+  const [marketMeta, setMarketMeta] = useState<{ asOf: string | null; delayed: boolean; okCount: number; error: boolean }>({
+    asOf: null,
+    delayed: false,
+    okCount: 0,
+    error: false,
   });
 
-  const handleBatchPriceTick = useCallback((updates: Record<string, { price: number; change: number; formatted: string }>) => {
+  const handleBatchPriceTick = useCallback((updates: Record<string, { price: number; change?: number; formatted: string }>) => {
     const incomingSyms = Object.keys(updates);
     if (incomingSyms.length > 0) {
       setLiveSyncedSymbols(prev => {
@@ -763,9 +742,13 @@ export default function App() {
       const next = { ...prev };
       for (const [sym, data] of Object.entries(updates)) {
         const cur = prev[sym];
-        if (!cur || cur.price !== data.price || cur.change24h !== data.change) {
+        // A tick without a real 24h change must never replace a known change with 0.
+        // If we have no prior quote either, wait for a source that knows the change.
+        if (!cur && typeof data.change !== 'number') continue;
+        const nextChange = typeof data.change === 'number' ? data.change : (cur?.change24h ?? 0);
+        if (!cur || cur.price !== data.price || cur.change24h !== nextChange) {
           changed = true;
-          next[sym] = { price: data.price, change24h: data.change, formatted: data.formatted };
+          next[sym] = { price: data.price, change24h: nextChange, formatted: data.formatted };
         }
       }
       return changed ? next : prev;
@@ -781,35 +764,32 @@ export default function App() {
         const res = await fetch(`/api/market${bust}`, {
           cache: force ? 'no-store' : 'default'
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (isMounted) setMarketMeta(prev => ({ ...prev, error: true }));
+          return;
+        }
         const data = await res.json();
         if (!data || !isMounted) return;
+        setMarketMeta({
+          asOf: typeof data.asOf === 'string' ? data.asOf : new Date().toISOString(),
+          delayed: Boolean(data.delayed),
+          okCount: Number(data.okCount) || 0,
+          error: false,
+        });
 
         const arrivedSyms: string[] = [];
         setMarketQuotes(prev => {
           const next = { ...prev };
-          if (data.crypto) {
-            for (const [k, v] of Object.entries(data.crypto as Record<string, any>)) {
-              if (v?.price) {
-                next[k] = { price: v.price, change24h: v.change24h ?? 0, formatted: v.formatted };
-                arrivedSyms.push(k);
-              }
-            }
-          }
-          if (data.commodities) {
-            for (const [k, v] of Object.entries(data.commodities as Record<string, any>)) {
-              if (v?.price) {
-                next[k] = { price: v.price, change24h: v.change24h ?? 0, formatted: v.formatted };
-                arrivedSyms.push(k);
-              }
-            }
-          }
-          if (data.stocks) {
-            for (const [k, v] of Object.entries(data.stocks as Record<string, any>)) {
-              if (v?.price) {
-                next[k] = { price: v.price, change24h: v.change24h ?? 0, formatted: v.formatted };
-                arrivedSyms.push(k);
-              }
+          for (const group of [data.crypto, data.commodities, data.stocks]) {
+            if (!group) continue;
+            for (const [k, v] of Object.entries(group as Record<string, any>)) {
+              if (!v?.price) continue;
+              // Never invent a 0.0% move: require a numeric change from the feed, or
+              // reuse the one we already had for this symbol.
+              const change = typeof v.change24h === 'number' ? v.change24h : next[k]?.change24h;
+              if (typeof change !== 'number') continue;
+              next[k] = { price: v.price, change24h: change, formatted: v.formatted };
+              arrivedSyms.push(k);
             }
           }
           return next;
@@ -830,7 +810,9 @@ export default function App() {
             return next;
           });
         }
-      } catch {}
+      } catch {
+        if (isMounted) setMarketMeta(prev => ({ ...prev, error: true }));
+      }
     };
 
     syncQuotes();
@@ -2866,6 +2848,24 @@ export default function App() {
                 mode === 'world' ? 'bg-blue-500/10 text-blue-400 border-blue-500/30' : 'bg-red-500/10 text-red-500 border-red-500/20'
               }`}>
                 {filter}
+              </span>
+            )}
+            {(marketMeta.asOf || marketMeta.error) && (
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                  marketMeta.error || marketMeta.okCount === 0
+                    ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                    : 'bg-[var(--surface)] text-[var(--ink-muted)] border-[var(--border)]'
+                }`}
+                title={
+                  marketMeta.error || marketMeta.okCount === 0
+                    ? 'The delayed market feed returned no prices. Crypto may still stream live from Coinbase; everything else shows —.'
+                    : `Delayed market data · ${marketMeta.okCount} symbols · as of ${new Date(marketMeta.asOf!).toLocaleString()}`
+                }
+              >
+                {marketMeta.error || marketMeta.okCount === 0
+                  ? 'MARKET BOARD UNAVAILABLE'
+                  : `DELAYED · ${new Date(marketMeta.asOf!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
               </span>
             )}
             {mode === 'world' && activeRegion !== 'all' && (

@@ -109,6 +109,8 @@ export interface TickerToken {
   price: number;
   open24h: number;
   change24h: number;
+  /** True only once a real 24h reference exists; without it the UI hides the % move. */
+  changeKnown?: boolean;
   flash: 'up' | 'down' | null;
   formatted: string;
 }
@@ -142,10 +144,12 @@ export interface CatalystEvent {
   title: string;
   category: 'macro' | 'crypto' | 'earnings' | 'geopolitics';
   categoryLabel: string;
-  date: Date;
+  /** How often this event type occurs — this calendar is reference-only, not live dates. */
+  cadence: string;
+  /** Typical release window, described in prose rather than as an invented timestamp. */
+  typicalWindow: string;
   impact: 'HIGH' | 'MEDIUM';
   impactNote: string;
-  consensus?: string;
 }
 
 export interface CategoryConfig {

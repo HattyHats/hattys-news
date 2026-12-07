@@ -95,8 +95,9 @@ export const StockTickerTape = memo(function StockTickerTape({
   const renderStrip = (copyKey: string) => (
     <div key={copyKey} className="flex items-center shrink-0">
       {quotes.map((q) => {
+        const hasQuote = q.price > 0;
         const isUp = q.change24h >= 0;
-        const isBigMover = Math.abs(q.change24h) >= 2;
+        const isBigMover = hasQuote && Math.abs(q.change24h) >= 2;
         return (
           <a
             key={`${copyKey}-${q.id}`}
@@ -111,7 +112,7 @@ export const StockTickerTape = memo(function StockTickerTape({
                 : 'border-slate-200 hover:bg-slate-100 text-slate-900'
             }`}
           >
-            {isBigMover && (
+            {isBigMover && hasQuote && (
               <span
                 className={`w-1.5 h-1.5 rounded-full animate-pulse shrink-0 ${
                   isUp ? 'bg-emerald-400' : 'bg-rose-500'
@@ -128,16 +129,18 @@ export const StockTickerTape = memo(function StockTickerTape({
               {q.name}
             </span>
             <span className={`font-mono text-[11px] font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-              {q.formatted}
+              {hasQuote ? q.formatted : '—'}
             </span>
-            <span
-              className={`font-mono text-[11px] font-bold flex items-center gap-0.5 ${
-                isUp ? 'text-emerald-400' : 'text-rose-500'
-              }`}
-            >
-              <span>{isUp ? '▲' : '▼'}</span>
-              <span>{isUp ? '+' : ''}{q.change24h.toFixed(2)}%</span>
-            </span>
+            {hasQuote && (
+              <span
+                className={`font-mono text-[11px] font-bold flex items-center gap-0.5 ${
+                  isUp ? 'text-emerald-400' : 'text-rose-500'
+                }`}
+              >
+                <span>{isUp ? '▲' : '▼'}</span>
+                <span>{isUp ? '+' : ''}{q.change24h.toFixed(2)}%</span>
+              </span>
+            )}
           </a>
         );
       })}

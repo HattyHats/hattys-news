@@ -1,6 +1,5 @@
-import React, { memo, useEffect, useState } from 'react';
+import React, { memo } from 'react';
 import { AppMode, CatalystEvent } from '../../types';
-import { formatExactCountdown } from '../../utils/formatters';
 
 interface CatalystCountdownPillProps {
   catalyst: CatalystEvent;
@@ -8,54 +7,34 @@ interface CatalystCountdownPillProps {
   onOpenCatalysts: () => void;
 }
 
-/** Isolates the 1-second catalyst countdown tick from the root App tree. */
+/**
+ * Reference-calendar entry point for the sticky header.
+ *
+ * This used to count down second-by-second to a date generated as "now + N days",
+ * which presented an invented schedule as fact. It now shows the event's real
+ * cadence and links to the reference calendar — no countdown, no implied live date.
+ */
 export const CatalystCountdownPill = memo(function CatalystCountdownPill({
   catalyst,
   mode,
   onOpenCatalysts,
 }: CatalystCountdownPillProps) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    const tick = () => {
-      if (typeof document === 'undefined' || !document.hidden) {
-        setNowMs(Date.now());
-      }
-    };
-    const timer = window.setInterval(tick, 1000);
-    const onVisibility = () => {
-      if (!document.hidden) setNowMs(Date.now());
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, []);
-
-  const countdown = formatExactCountdown(catalyst.date, nowMs);
   const accentText = mode === 'world' ? 'text-blue-500 dark:text-blue-400' : 'text-[var(--accent)]';
-  const eventWhen = catalyst.date.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
 
   return (
     <div className="relative hidden md:inline-flex shrink-0 group my-0.5">
       <button
         type="button"
         onClick={onOpenCatalysts}
-        aria-label={`Next Catalyst: ${catalyst.title} in ${countdown.formatted}. Open Macro Catalyst Calendar`}
+        aria-label={`Macro and crypto reference calendar. Featured: ${catalyst.title}, ${catalyst.cadence}. Open calendar.`}
         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--surface-solid)] border border-[var(--border)] group-hover:border-[var(--accent)] text-xs font-mono transition-colors cursor-pointer shadow-sm touch-manipulation active:scale-95"
       >
         <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
         <span className={`text-[10px] font-black uppercase tracking-wider ${accentText}`}>
-          Next Catalyst
+          Macro Watch
         </span>
         <span className="px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10 font-bold text-[11px] text-amber-500 dark:text-amber-400 font-mono tracking-tight">
-          {countdown.formatted}
+          {catalyst.cadence}
         </span>
       </button>
 
@@ -81,7 +60,7 @@ export const CatalystCountdownPill = memo(function CatalystCountdownPill({
               </span>
             </div>
             <span className="text-[10px] font-mono text-[var(--ink-muted)] shrink-0">
-              {eventWhen}
+              {catalyst.cadence}
             </span>
           </div>
 
@@ -93,15 +72,9 @@ export const CatalystCountdownPill = memo(function CatalystCountdownPill({
           </p>
 
           <div className="mt-2 pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2 text-[10px] font-mono">
-            {catalyst.consensus ? (
-              <span className="text-emerald-500 dark:text-emerald-400 font-bold truncate">
-                {catalyst.consensus}
-              </span>
-            ) : (
-              <span />
-            )}
+            <span className="text-[var(--ink-muted)] truncate">{catalyst.typicalWindow}</span>
             <span className={`${accentText} font-bold shrink-0`}>
-              Click for calendar →
+              Reference calendar →
             </span>
           </div>
         </div>

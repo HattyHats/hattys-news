@@ -449,7 +449,7 @@ export function MorningBrief({
                       <span className={`font-bold ${
                         callOnTrack === true ? 'text-emerald-400' : callOnTrack === false ? 'text-rose-400' : 'text-[var(--ink-muted)]'
                       }`}>
-                        ({unrealizedPct >= 0 ? '+' : ''}{unrealizedPct.toFixed(2)}% live)
+                        ({unrealizedPct >= 0 ? '+' : ''}{unrealizedPct.toFixed(2)}% since the call)
                       </span>
                     )}
 

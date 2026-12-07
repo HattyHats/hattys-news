@@ -38,7 +38,6 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
   const hoverCloseTimerRef = useRef<number | null>(null);
   const baseCommoditiesRef = useRef<Record<string, { price: number; change24h: number }>>({});
   const baseStocksRef = useRef<Record<string, { price: number; change24h: number }>>({});
-  const flashTimerRef = useRef<number | null>(null);
 
   const clearHoverTimers = () => {
     if (hoverOpenTimerRef.current !== null) {
@@ -135,95 +134,6 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
     });
   }, [marketQuotes]);
 
-  // Subtle anchored live micro-tick pulse bounded within ±0.25% of synced quote
-  useEffect(() => {
-    const cKeys = Object.keys(DEFAULT_COMMODITIES);
-    const sKeys = Object.keys(DEFAULT_STOCKS);
-
-    const interval = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      // Tick Commodities
-      const targetC = cKeys[Math.floor(Math.random() * cKeys.length)];
-      setCommodities(prev => {
-        const item = prev[targetC];
-        if (!item) return prev;
-        const base = baseCommoditiesRef.current[targetC] || {
-          price: DEFAULT_COMMODITIES[targetC].price,
-          change24h: DEFAULT_COMMODITIES[targetC].change24h,
-        };
-        const deltaPct = (Math.random() - 0.5) * 0.0014;
-        const rawPrice = item.price * (1 + deltaPct);
-        const minP = base.price * 0.9975;
-        const maxP = base.price * 1.0025;
-        const newPrice = Math.min(maxP, Math.max(minP, rawPrice));
-        const flash: 'up' | 'down' = newPrice >= item.price ? 'up' : 'down';
-        const driftFromBase = ((newPrice - base.price) / Math.max(base.price, 0.01)) * 100;
-        const newChange = base.change24h + driftFromBase;
-
-        let formatted = '';
-        if (item.symbol === 'GOLD') {
-          formatted = `$${newPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-        } else if (item.symbol === 'NATGAS' || item.symbol === 'NAT GAS' || item.symbol === 'COPPER') {
-          formatted = `$${newPrice.toFixed(3)}`;
-        } else {
-          formatted = `$${newPrice.toFixed(2)}`;
-        }
-
-        return {
-          ...prev,
-          [targetC]: { ...item, price: newPrice, change24h: newChange, formatted, flash }
-        };
-      });
-
-      // Tick Stocks
-      const targetS = sKeys[Math.floor(Math.random() * sKeys.length)];
-      setStocks(prev => {
-        const item = prev[targetS];
-        if (!item) return prev;
-        const base = baseStocksRef.current[targetS] || {
-          price: DEFAULT_STOCKS[targetS].price,
-          change24h: DEFAULT_STOCKS[targetS].change24h,
-        };
-        const deltaPct = (Math.random() - 0.5) * 0.0012;
-        const rawPrice = item.price * (1 + deltaPct);
-        const minP = base.price * 0.9975;
-        const maxP = base.price * 1.0025;
-        const newPrice = Math.min(maxP, Math.max(minP, rawPrice));
-        const flash: 'up' | 'down' = newPrice >= item.price ? 'up' : 'down';
-        const driftFromBase = ((newPrice - base.price) / Math.max(base.price, 0.01)) * 100;
-        const newChange = base.change24h + driftFromBase;
-        const formatted = `$${newPrice.toFixed(2)}`;
-
-        return {
-          ...prev,
-          [targetS]: { ...item, price: newPrice, change24h: newChange, formatted, flash }
-        };
-      });
-
-      if (flashTimerRef.current !== null) {
-        window.clearTimeout(flashTimerRef.current);
-      }
-      flashTimerRef.current = window.setTimeout(() => {
-        flashTimerRef.current = null;
-        setCommodities(prev => {
-          if (!prev[targetC] || prev[targetC].flash === null) return prev;
-          return { ...prev, [targetC]: { ...prev[targetC], flash: null } };
-        });
-        setStocks(prev => {
-          if (!prev[targetS] || prev[targetS].flash === null) return prev;
-          return { ...prev, [targetS]: { ...prev[targetS], flash: null } };
-        });
-      }, 450);
-    }, 3000);
-
-    return () => {
-      window.clearInterval(interval);
-      if (flashTimerRef.current !== null) {
-        window.clearTimeout(flashTimerRef.current);
-      }
-    };
-  }, []);
-
   const activeItems = tickerView === 'commodities' 
     ? (Object.values(commodities) as CommodityItem[])
     : (Object.values(stocks) as CommodityItem[]);
@@ -266,8 +176,9 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
           const filterSym = getFilterSymbolForAsset(item);
           const cleanActive = activeQuery.trim().replace(/^\$/, '').toLowerCase();
           const isSelected = cleanActive === filterSym.toLowerCase();
+          const hasQuote = item.price > 0;
           const isUp = item.change24h >= 0;
-          const isBigMover = Math.abs(item.change24h) >= 2;
+          const isBigMover = hasQuote && Math.abs(item.change24h) >= 2;
           return (
             <button
               type="button"
@@ -280,27 +191,25 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
               onMouseEnter={(e) => handleItemEnter(item, e.currentTarget)}
               onMouseLeave={handleItemLeave}
               title={
-                isSelected
-                  ? `Filtering by ${item.name} — click again to clear`
-                  : isBigMover
-                    ? `Big Mover (${isUp ? '+' : ''}${item.change24h.toFixed(2)}%) — hover for driving headlines or click to filter`
-                    : `Hover for ${item.name} headlines or click to filter news`
+                !hasQuote
+                  ? `${item.name} — waiting for a live quote`
+                  : isSelected
+                    ? `Filtering by ${item.name} — click again to clear`
+                    : isBigMover
+                      ? `Big Mover (${isUp ? '+' : ''}${item.change24h.toFixed(2)}%) — hover for driving headlines or click to filter`
+                      : `Hover for ${item.name} headlines or click to filter news`
               }
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-xs transition-all duration-200 shrink-0 cursor-pointer active:scale-95 ${
                 isSelected
                   ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--ink)] ring-1 ring-[var(--accent)] shadow-sm'
-                  : item.flash === 'up'
-                    ? 'bg-emerald-500/25 border-emerald-500/60 text-emerald-400'
-                    : item.flash === 'down'
-                      ? 'bg-rose-500/25 border-rose-500/60 text-rose-400'
-                      : isBigMover
-                        ? isUp
-                          ? 'bg-emerald-500/10 border-emerald-500/45 hover:border-emerald-400 text-[var(--ink)] shadow-sm'
-                          : 'bg-rose-500/10 border-rose-500/45 hover:border-rose-400 text-[var(--ink)] shadow-sm'
-                        : 'bg-[var(--surface-solid)] border-[var(--border)] text-[var(--ink)] hover:border-[var(--accent)] shadow-sm'
+                  : isBigMover
+                    ? isUp
+                      ? 'bg-emerald-500/10 border-emerald-500/45 hover:border-emerald-400 text-[var(--ink)] shadow-sm'
+                      : 'bg-rose-500/10 border-rose-500/45 hover:border-rose-400 text-[var(--ink)] shadow-sm'
+                    : 'bg-[var(--surface-solid)] border-[var(--border)] text-[var(--ink)] hover:border-[var(--accent)] shadow-sm'
               }`}
             >
-              {isBigMover && (
+              {isBigMover && hasQuote && (
                 <span
                   className={`w-1.5 h-1.5 rounded-full animate-pulse shrink-0 ${
                     isUp ? 'bg-emerald-400' : 'bg-rose-500'
@@ -308,12 +217,14 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
                 />
               )}
               <span className={`font-bold text-[11px] ${isSelected ? 'text-[var(--accent)]' : 'text-[var(--ink-muted)]'}`}>{item.symbol}</span>
-              <span className="font-semibold text-[var(--ink)] tracking-tight">{item.formatted}</span>
-              <span className={`text-[10px] font-bold flex items-center gap-0.5 ${
-                isUp ? 'text-emerald-500 dark:text-green-400' : 'text-rose-500 dark:text-red-400'
-              }`}>
-                {isUp ? '▲' : '▼'}{Math.abs(item.change24h).toFixed(2)}%
-              </span>
+              <span className="font-semibold text-[var(--ink)] tracking-tight">{hasQuote ? item.formatted : '—'}</span>
+              {hasQuote && (
+                <span className={`text-[10px] font-bold flex items-center gap-0.5 ${
+                  isUp ? 'text-emerald-500 dark:text-green-400' : 'text-rose-500 dark:text-red-400'
+                }`}>
+                  {isUp ? '▲' : '▼'}{Math.abs(item.change24h).toFixed(2)}%
+                </span>
+              )}
             </button>
           );
         })}

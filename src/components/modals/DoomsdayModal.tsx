@@ -64,7 +64,8 @@ export function DoomsdayModal({ isOpen, onClose, isDark }: DoomsdayModalProps) {
     { year: '1953', setting: '2 MIN', desc: 'US and USSR test thermonuclear H-bombs.' },
     { year: '1991', setting: '17 MIN', desc: 'Cold War ends; START I treaty signed (humanity’s safest benchmark).' },
     { year: '2020', setting: '100 SEC', desc: 'First time set within the two-minute threshold.' },
-    { year: 'PRESENT', setting: '90 SEC', desc: 'Closest to global catastrophe in human history.' },
+    { year: '2025', setting: '89 SEC', desc: 'Set at 89 seconds — then the closest setting on record.' },
+    { year: '2026', setting: '85 SEC', desc: 'Set on Jan 27, 2026 — the closest to midnight in the Clock’s history.' },
   ];
 
   return (
@@ -98,8 +99,11 @@ export function DoomsdayModal({ isOpen, onClose, isDark }: DoomsdayModalProps) {
             GLOBAL EXISTENTIAL RISK MONITOR
           </div>
           <h2 className="font-display text-3xl sm:text-4xl text-[var(--ink)] mb-1">THE DOOMSDAY CLOCK</h2>
-          <div className="font-mono text-xs text-[var(--ink-muted)] tracking-wider uppercase mb-5">
+          <div className="font-mono text-xs text-[var(--ink-muted)] tracking-wider uppercase mb-1">
             BULLETIN OF THE ATOMIC SCIENTISTS
+          </div>
+          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-black/5 dark:bg-white/5 border border-[var(--border)] font-mono text-[10px] font-bold text-[var(--ink-muted)] uppercase tracking-wider mb-4">
+            Manually updated · as of Jan 27, 2026
           </div>
 
           {/* Clock Visual Representation */}
@@ -128,7 +132,7 @@ export function DoomsdayModal({ isOpen, onClose, isDark }: DoomsdayModalProps) {
                 d="M 120 120 L 71.5 36 A 97 97 0 0 1 120 23 Z"
                 fill="rgba(239, 68, 68, 0.12)"
               />
-              {/* Critical 90 Seconds to Midnight Danger Wedge (11:58:30 to 12:00:00) */}
+              {/* Critical wedge for the current setting (85 seconds before midnight) */}
               <path
                 d="M 120 120 L 104.83 24.19 A 97 97 0 0 1 120 23 Z"
                 fill="#ef4444"
@@ -165,7 +169,7 @@ export function DoomsdayModal({ isOpen, onClose, isDark }: DoomsdayModalProps) {
               {/* Hour Hand (Pointing towards 12, at ~11:58) */}
               <line x1="120" y1="120" x2="119.35" y2="70" stroke={isDark ? "#ffffff" : "#0f172a"} strokeWidth="5" strokeLinecap="round" />
 
-              {/* Minute Hand (Pointing at 11:58:30 = 9 degrees before midnight) */}
+              {/* Minute Hand (pointing just before midnight, illustrative of the current setting) */}
               <line x1="120" y1="120" x2="108.27" y2="45.9" stroke="#ef4444" strokeWidth="3.5" strokeLinecap="round" />
 
               {/* Second Hand with Counterweight */}
@@ -182,7 +186,7 @@ export function DoomsdayModal({ isOpen, onClose, isDark }: DoomsdayModalProps) {
           <div className="flex flex-col items-center mt-2 mb-5">
             <div className="flex items-baseline gap-2 font-mono">
               <span className="text-4xl sm:text-6xl font-black text-red-500 tracking-tight drop-shadow-[0_0_20px_rgba(239,68,68,0.4)]">
-                90 SECONDS
+                85 SECONDS
               </span>
             </div>
             <span className="text-xs sm:text-sm font-mono font-bold tracking-widest text-[var(--ink-muted)] uppercase mt-0.5">
@@ -190,7 +194,7 @@ export function DoomsdayModal({ isOpen, onClose, isDark }: DoomsdayModalProps) {
             </span>
 
             <div className="mt-3 px-4 py-1.5 rounded-full bg-red-500/10 border border-red-500/30 text-red-500 font-mono text-xs font-bold uppercase tracking-wider">
-              STATUS: HISTORIC MAXIMUM PERIL
+              STATUS: CLOSEST TO MIDNIGHT ON RECORD
             </div>
           </div>
 
@@ -243,7 +247,7 @@ export function DoomsdayModal({ isOpen, onClose, isDark }: DoomsdayModalProps) {
 
           {/* Footer & Source Link */}
           <div className="flex justify-between items-center text-[10px] font-mono text-[var(--ink-muted)] border-t border-[var(--border)] pt-3">
-            <div>Setting: 90s (Science and Security Board)</div>
+            <div>Setting: 85s · Jan 27, 2026 (Science and Security Board)</div>
             <a 
               href="https://thebulletin.org/doomsday-clock/" 
               target="_blank" 

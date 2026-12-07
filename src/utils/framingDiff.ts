@@ -201,11 +201,35 @@ export function analyzeClusterFraming(articles: Article[]): ClusterFramingDiff {
     if (sharedFacts.length >= 8) break;
   }
 
-  // Dynamic Agreement Index based on outlet count + factual overlap
-  const highPriorityShared = sharedEntries.filter(([, v]) => v.priority >= 3).length;
-  const baseScore = articles.length >= 4 ? 88 : articles.length === 3 ? 82 : 76;
-  const overlapBonus = Math.min(11, highPriorityShared * 2);
-  const agreementPct = Math.min(99, baseScore + overlapBonus);
+  // Shared-fact overlap: the average pairwise overlap (Jaccard) of high-signal facts
+  // (figures, percentages, acronyms, named entities) across the outlets being compared.
+  // This is a measured quantity — earlier versions derived a "FACTUAL AGREEMENT" score
+  // purely from how many outlets were found (76/82/88 + bonus), which was not a measurement.
+  const factSets = perArticleFacts
+    .map(item => new Set(item.facts.filter(f => f.priority >= 3).map(f => f.norm)))
+    .filter(set => set.size > 0);
+
+  let agreementPct = 0;
+  if (factSets.length >= 2) {
+    let pairSum = 0;
+    let pairCount = 0;
+    for (let i = 0; i < factSets.length; i++) {
+      for (let j = i + 1; j < factSets.length; j++) {
+        let shared = 0;
+        for (const norm of factSets[i]) {
+          if (factSets[j].has(norm)) shared++;
+        }
+        const union = factSets[i].size + factSets[j].size - shared;
+        if (union > 0) {
+          pairSum += shared / union;
+          pairCount++;
+        }
+      }
+    }
+    if (pairCount > 0) {
+      agreementPct = Math.round((pairSum / pairCount) * 100);
+    }
+  }
 
   // Core majority facts (for omission detection): high-priority figures/entities in >= 50% (and >= 2) of outlets
   const majorityThreshold = Math.max(2, Math.ceil(articles.length * 0.55));

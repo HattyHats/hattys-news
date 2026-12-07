@@ -129,7 +129,7 @@ function apiNewsPlugin() {
             const tally = devCommunity.get(`call:${mode}:${day}`) || { up: 0, down: 0 };
             const total = tally.up + tally.down;
             const upPct = total > 0 ? Math.round((tally.up / total) * 100) : 50;
-            res.end(JSON.stringify({ ok: true, type: 'call', mode, day, ...tally, total, upPct, downPct: 100 - upPct, live: true, persistent: true }));
+            res.end(JSON.stringify({ ok: true, type: 'call', mode, day, ...tally, total, upPct, downPct: 100 - upPct, live: true, persistent: false }));
             return;
           }
           if (type === 'pulse') {
@@ -139,7 +139,7 @@ function apiNewsPlugin() {
               const t = devCommunity.get(`pulse:${sanitizeKey(id)}`);
               if (t && (t.up > 0 || t.down > 0)) counts[id] = t;
             }
-            res.end(JSON.stringify({ ok: true, type: 'pulse', counts, live: true, persistent: true }));
+            res.end(JSON.stringify({ ok: true, type: 'pulse', counts, live: true, persistent: false }));
             return;
           }
           res.statusCode = 400;
@@ -161,7 +161,7 @@ function apiNewsPlugin() {
                 devCommunity.set(key, tally);
                 const total = tally.up + tally.down;
                 const upPct = total > 0 ? Math.round((tally.up / total) * 100) : 50;
-                res.end(JSON.stringify({ ok: true, type: 'call', mode, day, ...tally, total, upPct, downPct: 100 - upPct, live: true, persistent: true }));
+                res.end(JSON.stringify({ ok: true, type: 'call', mode, day, ...tally, total, upPct, downPct: 100 - upPct, live: true, persistent: false }));
                 return;
               }
               if (body.type === 'pulse' && body.articleId) {
@@ -172,7 +172,7 @@ function apiNewsPlugin() {
                 if (body.nextVote === 'up') tally.up += 1;
                 if (body.nextVote === 'down') tally.down += 1;
                 devCommunity.set(key, tally);
-                res.end(JSON.stringify({ ok: true, type: 'pulse', articleId: body.articleId, ...tally, live: true, persistent: true }));
+                res.end(JSON.stringify({ ok: true, type: 'pulse', articleId: body.articleId, ...tally, live: true, persistent: false }));
                 return;
               }
             } catch {}

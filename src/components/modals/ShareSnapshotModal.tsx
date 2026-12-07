@@ -267,7 +267,7 @@ export function ShareSnapshotModal({
     // 5. Executive Summary Box
     const rawSummary =
       (article.snippet || article.fullText || '').replace(/\s+/g, ' ').trim() ||
-      `Verified wire dispatch reported by ${outlet.name}. Track real-time coverage, cross-outlet verification, and live market reaction on Hatty's News Terminal.`;
+      `Verified wire dispatch reported by ${outlet.name}. Track coverage, cross-outlet verification, and market context on Hatty's News Terminal.`;
 
     const boxTop = Math.max(currentY + 4, 345);
     const boxHeight = 118;
@@ -292,7 +292,7 @@ export function ShareSnapshotModal({
     }
 
     // 6. Community Pulse & Consensus Bar
-    const pulse = computeStoryPulse(article, cardMode, userVote, relatedCount);
+    const pulse = computeStoryPulse(article, cardMode, userVote);
     const pulseY = boxTop + boxHeight + 22;
 
     drawRoundedRect(ctx, 56, pulseY, W - 112, 62, 12);
@@ -305,14 +305,19 @@ export function ShareSnapshotModal({
     ctx.fillStyle = '#94a3b8';
     ctx.fillText('COMMUNITY PULSE:', 76, pulseY + 26);
 
-    ctx.fillStyle = '#34d399';
-    ctx.fillText(`▲ ${pulse.upLabel} ${pulse.upPct}%`, 235, pulseY + 26);
+    if (pulse.hasVotes) {
+      ctx.fillStyle = '#34d399';
+      ctx.fillText(`▲ ${pulse.upLabel} ${pulse.upPct}%`, 235, pulseY + 26);
 
-    ctx.fillStyle = '#fb7185';
-    ctx.fillText(`▼ ${pulse.downLabel} ${pulse.downPct}%`, 430, pulseY + 26);
+      ctx.fillStyle = '#fb7185';
+      ctx.fillText(`▼ ${pulse.downLabel} ${pulse.downPct}%`, 430, pulseY + 26);
 
-    ctx.fillStyle = '#64748b';
-    ctx.fillText(`(${pulse.totalVotes} VOTES)`, 620, pulseY + 26);
+      ctx.fillStyle = '#64748b';
+      ctx.fillText(`(${pulse.totalVotes} ${pulse.totalVotes === 1 ? 'VOTE' : 'VOTES'})`, 620, pulseY + 26);
+    } else {
+      ctx.fillStyle = '#64748b';
+      ctx.fillText('NO CROWD VOTES YET', 235, pulseY + 26);
+    }
 
     if (relatedCount > 0) {
       const corrText = `✓ CORROBORATED BY ${relatedCount + 1} OUTLETS`;
@@ -330,18 +335,21 @@ export function ShareSnapshotModal({
     ctx.fillStyle = 'rgba(244, 63, 94, 0.45)';
     ctx.fill();
 
-    const greenW = Math.max(12, Math.round((barW * pulse.upPct) / 100));
-    drawRoundedRect(ctx, barX, barY, greenW, barH, 4);
-    ctx.fillStyle = '#10b981';
-    ctx.fill();
+    if (pulse.hasVotes) {
+      const greenW = Math.max(12, Math.round((barW * pulse.upPct) / 100));
+      drawRoundedRect(ctx, barX, barY, greenW, barH, 4);
+      ctx.fillStyle = '#10b981';
+      ctx.fill();
+    }
 
-    // 7. Bottom Live Market Ticker Footer
+    // 7. Bottom market ticker footer (quotes are delayed, not streaming)
     const footerY = H - 72;
     ctx.font = '700 14px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
     ctx.fillStyle = '#94a3b8';
 
     const detected = detectAssetsInArticle(article.title, article.snippet, marketQuotes, cardMode);
     const tickerItems: string[] = [];
+    const seenSymbols = new Set<string>(detected.map(a => a.symbol.toUpperCase()));
 
     if (detected.length > 0) {
       for (const a of detected.slice(0, 3)) {
@@ -356,18 +364,24 @@ export function ShareSnapshotModal({
       const defaults = isWorld ? ['OIL_CRUDE', 'GOLD', 'SPY'] : ['BTC', 'ETH', 'SOL'];
       for (const sym of defaults) {
         if (tickerItems.length >= 3) break;
+        // Skip a symbol already printed as a detected asset, so the card never
+        // repeats the same quote twice.
+        const canonical = sym.replace('_CRUDE', '').toUpperCase();
+        if (seenSymbols.has(canonical)) continue;
         const q = marketQuotes[sym];
         if (q && q.formatted) {
           const label = sym === 'OIL_CRUDE' ? 'WTI OIL' : sym;
           const sign = q.change24h >= 0 ? '+' : '';
-          tickerItems.push(`${label} ${q.formatted} (${sign}${q.change24h.toFixed(1)}%)`);
+          const changePart = Number.isFinite(q.change24h) ? ` (${sign}${q.change24h.toFixed(1)}%)` : '';
+          seenSymbols.add(canonical);
+          tickerItems.push(`${label} ${q.formatted}${changePart}`);
         }
       }
     }
 
     const tickerLine = tickerItems.length > 0
-      ? `LIVE MARKETS:  ${tickerItems.join('   •   ')}`
-      : 'LIVE INTELLIGENCE STREAM • CRYPTO & GLOBAL WIRE';
+      ? `DELAYED MARKETS:  ${tickerItems.join('   •   ')}`
+      : 'INTELLIGENCE STREAM • CRYPTO & GLOBAL WIRE';
 
     ctx.fillStyle = '#e2e8f0';
     ctx.fillText(tickerLine, 56, footerY + 22);
@@ -433,7 +447,7 @@ export function ShareSnapshotModal({
 
   const handleCopyShareText = () => {
     const deepLink = buildStoryDeepLink();
-    const shareText = `🚨 ${article.title} (via ${article.src})\n\nLive Terminal Coverage: ${deepLink}`;
+    const shareText = `🚨 ${article.title} (via ${article.src})\n\nTerminal coverage: ${deepLink}`;
     try {
       navigator.clipboard.writeText(shareText);
       setCopiedText(true);
@@ -443,7 +457,7 @@ export function ShareSnapshotModal({
 
   const handleShareX = () => {
     const deepLink = buildStoryDeepLink();
-    const text = `🚨 ${article.title} (via ${article.src})\n\nReal-time coverage on Hatty's News Terminal:`;
+    const text = `🚨 ${article.title} (via ${article.src})\n\nCoverage on Hatty's News Terminal:`;
     const shareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(deepLink)}`;
     window.open(shareUrl, '_blank', 'noopener,noreferrer');
   };

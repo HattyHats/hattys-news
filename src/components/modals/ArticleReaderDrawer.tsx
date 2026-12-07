@@ -268,7 +268,7 @@ export function ArticleReaderDrawer({
         const outlet = getOutletBadge(article.src);
         const storyImpact = detectStoryImpact(article.title, article.snippet);
         const blindspot = cardMode === 'world' && isGlobalBlindspot(article, relatedArticles);
-        const pulse = computeStoryPulse(article, cardMode, userVote, relatedArticles.length, liveCrowd);
+        const pulse = computeStoryPulse(article, cardMode, userVote, liveCrowd);
 
         const rawBody = (extractedStory?.fullText || article.fullText || article.snippet || '').trim();
         const paragraphs =
@@ -552,7 +552,9 @@ export function ArticleReaderDrawer({
                 <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-[10px] font-mono font-black uppercase tracking-wider text-[var(--ink-muted)] flex items-center gap-1.5">
-                      <span>COMMUNITY SENTIMENT PULSE • {pulse.totalVotes} VOTES</span>
+                      <span>
+                        COMMUNITY SENTIMENT PULSE • {pulse.hasVotes ? `${pulse.totalVotes} ${pulse.totalVotes === 1 ? 'VOTE' : 'VOTES'}` : 'NO VOTES YET'}
+                      </span>
                       {pulse.liveCrowdVotes > 0 && (
                         <span className="px-1.5 py-[1px] rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 text-[9px]">
                           LIVE CROWD
@@ -580,7 +582,7 @@ export function ArticleReaderDrawer({
                         <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
                         <span>{pulse.upLabel}</span>
                       </span>
-                      <span className="text-emerald-400 font-black">{pulse.upPct}%</span>
+                      <span className="text-emerald-400 font-black">{pulse.hasVotes ? `${pulse.upPct}%` : '—'}</span>
                     </button>
 
                     <button
@@ -596,17 +598,23 @@ export function ArticleReaderDrawer({
                         <TrendingDown className="w-3.5 h-3.5 text-rose-400" />
                         <span>{pulse.downLabel}</span>
                       </span>
-                      <span className="text-rose-400 font-black">{pulse.downPct}%</span>
+                      <span className="text-rose-400 font-black">{pulse.hasVotes ? `${pulse.downPct}%` : '—'}</span>
                     </button>
                   </div>
 
-                  {/* Dual Split Meter */}
-                  <div className="w-full h-1.5 rounded-full bg-rose-500/35 overflow-hidden flex">
-                    <div
-                      className="h-full bg-emerald-500 transition-all duration-300"
-                      style={{ width: `${pulse.upPct}%` }}
-                    />
-                  </div>
+                  {/* Dual Split Meter — only shown once real votes exist */}
+                  {pulse.hasVotes ? (
+                    <div className="w-full h-1.5 rounded-full bg-rose-500/35 overflow-hidden flex">
+                      <div
+                        className="h-full bg-emerald-500 transition-all duration-300"
+                        style={{ width: `${pulse.upPct}%` }}
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-[10px] font-mono text-[var(--ink-muted)] leading-relaxed">
+                      No crowd votes yet. Your vote is counted anonymously and shared across all readers.
+                    </p>
+                  )}
                 </div>
 
                 {/* Clean Full-Story Reader Status Banner */}

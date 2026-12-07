@@ -1,6 +1,134 @@
 import { Handler } from "@netlify/functions";
 
+type Quote = { price: number; change: number };
+
+// Every entry must come from a real upstream quote. If a symbol fails we omit it —
+// never substitute a plausible-looking constant, because the client renders these
+// numbers as live market data.
+const CRYPTO = [
+  { key: 'BTC', name: 'Bitcoin', quote: 'BTC-USD', digits: 2, thousands: true },
+  { key: 'ETH', name: 'Ethereum', quote: 'ETH-USD', digits: 2, thousands: true },
+  { key: 'SOL', name: 'Solana', quote: 'SOL-USD', digits: 2 },
+  { key: 'XRP', name: 'XRP', quote: 'XRP-USD', digits: 4 },
+  { key: 'DOGE', name: 'Dogecoin', quote: 'DOGE-USD', digits: 4 },
+  { key: 'BNB', name: 'BNB', quote: 'BNB-USD', digits: 2 },
+  { key: 'ADA', name: 'Cardano', quote: 'ADA-USD', digits: 4 },
+  { key: 'AVAX', name: 'Avalanche', quote: 'AVAX-USD', digits: 2 },
+  { key: 'LINK', name: 'Chainlink', quote: 'LINK-USD', digits: 2 },
+  { key: 'NEAR', name: 'NEAR Protocol', quote: 'NEAR-USD', digits: 2 },
+];
+
+const COMMODITIES = [
+  { key: 'OIL_CRUDE', quote: 'CL=F', digits: 2 },
+  { key: 'OIL_BRENT', quote: 'BZ=F', digits: 2 },
+  { key: 'GOLD', quote: 'GC=F', digits: 2, thousands: true },
+  { key: 'SILVER', quote: 'SI=F', digits: 2 },
+  { key: 'NAT_GAS', quote: 'NG=F', digits: 3 },
+  { key: 'COPPER', quote: 'HG=F', digits: 3 },
+  { key: 'URANIUM', quote: 'UX=F', digits: 2 },
+];
+
+const STOCKS = [
+  { key: 'SPY', label: 'S&P 500', quote: 'SPY' },
+  { key: 'QQQ', label: 'NASDAQ 100', quote: 'QQQ' },
+  { key: 'DIA', label: 'DOW JONES', quote: 'DIA' },
+  { key: 'IWM', label: 'RUSSELL 2000', quote: 'IWM' },
+  { key: 'EWU', label: 'FTSE 100', quote: 'EWU' },
+  { key: 'EWG', label: 'DAX 40', quote: 'EWG' },
+  { key: 'FEZ', label: 'EURO STOXX 50', quote: 'FEZ' },
+  { key: 'EWJ', label: 'NIKKEI 225', quote: 'EWJ' },
+  { key: 'NVDA', label: 'NVIDIA', quote: 'NVDA' },
+  { key: 'AAPL', label: 'APPLE', quote: 'AAPL' },
+  { key: 'MSFT', label: 'MICROSOFT', quote: 'MSFT' },
+  { key: 'AMZN', label: 'AMAZON', quote: 'AMZN' },
+  { key: 'GOOGL', label: 'ALPHABET', quote: 'GOOGL' },
+  { key: 'TSLA', label: 'TESLA', quote: 'TSLA' },
+  { key: 'META', label: 'META', quote: 'META' },
+];
+
+const ALL_SYMBOLS = Array.from(
+  new Set([...CRYPTO, ...COMMODITIES, ...STOCKS].map(spec => spec.quote))
+);
+
+function formatPrice(price: number, digits = 2, thousands = false): string {
+  return thousands
+    ? `$${price.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
+    : `$${price.toFixed(digits)}`;
+}
+
+function buildMarketPayload(results: Record<string, Quote>) {
+  const missing: string[] = [];
+  let okCount = 0;
+
+  const group = (
+    specs: { key: string; quote: string; name?: string; label?: string; digits?: number; thousands?: boolean }[]
+  ) => {
+    const out: Record<string, { symbol: string; name?: string; price: number; change24h: number; formatted: string }> = {};
+    for (const spec of specs) {
+      const quote = results[spec.quote];
+      if (!quote || !Number.isFinite(quote.price) || quote.price <= 0) {
+        missing.push(spec.quote);
+        continue;
+      }
+      okCount += 1;
+      out[spec.key] = {
+        symbol: spec.label ?? spec.key,
+        ...(spec.name ? { name: spec.name } : {}),
+        price: quote.price,
+        change24h: Number.isFinite(quote.change) ? Number(quote.change.toFixed(2)) : 0,
+        formatted: formatPrice(quote.price, spec.digits ?? 2, spec.thousands),
+      };
+    }
+    return out;
+  };
+
+  // Build the groups first: each call increments okCount, so reading okCount in the
+  // object literal above them would always serialise 0.
+  const crypto = group(CRYPTO);
+  const commodities = group(COMMODITIES);
+  const stocks = group(STOCKS);
+
+  return {
+    asOf: new Date().toISOString(),
+    // Yahoo Finance chart data is delayed for most venues; label it honestly.
+    delayed: true,
+    okCount,
+    missing,
+    crypto,
+    commodities,
+    stocks,
+  };
+}
+
 let marketCache: { data: any; timestamp: number } = { data: null, timestamp: 0 };
+
+async function fetchQuotes(): Promise<Record<string, Quote>> {
+  const results: Record<string, Quote> = {};
+  await Promise.all(
+    ALL_SYMBOLS.map(async (sym) => {
+      try {
+        const r = await fetch(
+          `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1d`,
+          {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+            signal: AbortSignal.timeout(4500),
+          }
+        );
+        if (!r.ok) return;
+        const json: any = await r.json();
+        const meta = json.chart?.result?.[0]?.meta;
+        if (meta && typeof meta.regularMarketPrice === 'number') {
+          const price = meta.regularMarketPrice;
+          const prev = meta.chartPreviousClose || meta.previousClose || price;
+          results[sym] = { price, change: prev ? ((price - prev) / prev) * 100 : 0 };
+        }
+      } catch {
+        // Omitted from the payload — the client shows "—" rather than a stale number.
+      }
+    })
+  );
+  return results;
+}
 
 export const handler: Handler = async (event) => {
   if (event.httpMethod === "OPTIONS") {
@@ -16,7 +144,11 @@ export const handler: Handler = async (event) => {
   }
 
   const now = Date.now();
-  const isBypass = event.queryStringParameters?.nocache === "1" || event.queryStringParameters?.nocache === "true" || !!event.queryStringParameters?._t;
+  const isBypass =
+    event.queryStringParameters?.nocache === "1" ||
+    event.queryStringParameters?.nocache === "true" ||
+    !!event.queryStringParameters?._t;
+
   if (!isBypass && marketCache.data && now - marketCache.timestamp < 30000) {
     return {
       statusCode: 200,
@@ -29,235 +161,12 @@ export const handler: Handler = async (event) => {
     };
   }
 
-  const symbols = [
-    'BTC-USD', 'ETH-USD', 'SOL-USD', 'XRP-USD', 'DOGE-USD',
-    'BNB-USD', 'ADA-USD', 'AVAX-USD', 'LINK-USD', 'NEAR-USD',
-    'CL=F', 'BZ=F', 'GC=F', 'SI=F', 'NG=F', 'HG=F',
-    'SPY', 'QQQ', 'DIA', 'IWM', 'EWU', 'EWG', 'FEZ', 'EWJ',
-    'NVDA', 'AAPL', 'MSFT', 'AMZN', 'GOOGL', 'TSLA', 'META'
-  ];
-
   try {
-    const results: Record<string, { price: number; prev: number; change: number }> = {};
-    await Promise.all(symbols.map(async (sym) => {
-      try {
-        const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1d`, {
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-          },
-          signal: AbortSignal.timeout(4500)
-        });
-        if (!r.ok) return;
-        const json = await r.json();
-        const meta = json.chart?.result?.[0]?.meta;
-        if (meta && meta.regularMarketPrice) {
-          const price = meta.regularMarketPrice;
-          const prev = meta.chartPreviousClose || meta.previousClose || price;
-          const change = prev ? ((price - prev) / prev) * 100 : 0;
-          results[sym] = { price, prev, change };
-        }
-      } catch (e) {}
-    }));
+    const results = await fetchQuotes();
+    const payload = buildMarketPayload(results);
 
-    const payload = {
-      crypto: {
-        BTC: {
-          symbol: 'BTC',
-          name: 'Bitcoin',
-          price: results['BTC-USD']?.price ?? 91420.50,
-          change24h: results['BTC-USD']?.change ?? 2.15,
-          formatted: `$${(results['BTC-USD']?.price ?? 91420.50).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-        },
-        ETH: {
-          symbol: 'ETH',
-          name: 'Ethereum',
-          price: results['ETH-USD']?.price ?? 3340.20,
-          change24h: results['ETH-USD']?.change ?? 1.84,
-          formatted: `$${(results['ETH-USD']?.price ?? 3340.20).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-        },
-        SOL: {
-          symbol: 'SOL',
-          name: 'Solana',
-          price: results['SOL-USD']?.price ?? 102.26,
-          change24h: results['SOL-USD']?.change ?? 0.09,
-          formatted: `$${(results['SOL-USD']?.price ?? 102.26).toFixed(2)}`
-        },
-        XRP: {
-          symbol: 'XRP',
-          name: 'XRP',
-          price: results['XRP-USD']?.price ?? 1.3020,
-          change24h: results['XRP-USD']?.change ?? 1.01,
-          formatted: `$${(results['XRP-USD']?.price ?? 1.3020).toFixed(4)}`
-        },
-        DOGE: {
-          symbol: 'DOGE',
-          name: 'Dogecoin',
-          price: results['DOGE-USD']?.price ?? 0.0778,
-          change24h: results['DOGE-USD']?.change ?? -0.87,
-          formatted: `$${(results['DOGE-USD']?.price ?? 0.0778).toFixed(4)}`
-        },
-        BNB: {
-          symbol: 'BNB',
-          name: 'BNB',
-          price: results['BNB-USD']?.price ?? 684.20,
-          change24h: results['BNB-USD']?.change ?? -1.58,
-          formatted: `$${(results['BNB-USD']?.price ?? 684.20).toFixed(2)}`
-        },
-        ADA: {
-          symbol: 'ADA',
-          name: 'Cardano',
-          price: results['ADA-USD']?.price ?? 0.4210,
-          change24h: results['ADA-USD']?.change ?? 0.85,
-          formatted: `$${(results['ADA-USD']?.price ?? 0.4210).toFixed(4)}`
-        },
-        AVAX: {
-          symbol: 'AVAX',
-          name: 'Avalanche',
-          price: results['AVAX-USD']?.price ?? 24.80,
-          change24h: results['AVAX-USD']?.change ?? 1.42,
-          formatted: `$${(results['AVAX-USD']?.price ?? 24.80).toFixed(2)}`
-        },
-        LINK: {
-          symbol: 'LINK',
-          name: 'Chainlink',
-          price: results['LINK-USD']?.price ?? 14.65,
-          change24h: results['LINK-USD']?.change ?? 2.10,
-          formatted: `$${(results['LINK-USD']?.price ?? 14.65).toFixed(2)}`
-        },
-        NEAR: {
-          symbol: 'NEAR',
-          name: 'NEAR Protocol',
-          price: results['NEAR-USD']?.price ?? 4.85,
-          change24h: results['NEAR-USD']?.change ?? 1.65,
-          formatted: `$${(results['NEAR-USD']?.price ?? 4.85).toFixed(2)}`
-        }
-      },
-      commodities: {
-        OIL_CRUDE: {
-          price: results['CL=F']?.price ?? 103.27,
-          change24h: results['CL=F']?.change ?? 3.82,
-          formatted: `$${(results['CL=F']?.price ?? 103.27).toFixed(2)}`
-        },
-        OIL_BRENT: {
-          price: results['BZ=F']?.price ?? 111.70,
-          change24h: results['BZ=F']?.change ?? 2.80,
-          formatted: `$${(results['BZ=F']?.price ?? 111.70).toFixed(2)}`
-        },
-        GOLD: {
-          price: results['GC=F']?.price ?? 4007.90,
-          change24h: results['GC=F']?.change ?? -1.29,
-          formatted: `$${(results['GC=F']?.price ?? 4007.90).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-        },
-        SILVER: {
-          price: results['SI=F']?.price ?? 53.95,
-          change24h: results['SI=F']?.change ?? -1.92,
-          formatted: `$${(results['SI=F']?.price ?? 53.95).toFixed(2)}`
-        },
-        NAT_GAS: {
-          price: results['NG=F']?.price ?? 3.05,
-          change24h: results['NG=F']?.change ?? -3.36,
-          formatted: `$${(results['NG=F']?.price ?? 3.05).toFixed(3)}`
-        },
-        COPPER: {
-          price: results['HG=F']?.price ?? 6.51,
-          change24h: results['HG=F']?.change ?? 1.72,
-          formatted: `$${(results['HG=F']?.price ?? 6.51).toFixed(3)}`
-        }
-      },
-      stocks: {
-        SPY: {
-          symbol: 'S&P 500',
-          price: results['SPY']?.price ?? 759.97,
-          change24h: results['SPY']?.change ?? -0.52,
-          formatted: `$${(results['SPY']?.price ?? 759.97).toFixed(2)}`
-        },
-        QQQ: {
-          symbol: 'NASDAQ 100',
-          price: results['QQQ']?.price ?? 704.40,
-          change24h: results['QQQ']?.change ?? -0.01,
-          formatted: `$${(results['QQQ']?.price ?? 704.40).toFixed(2)}`
-        },
-        DIA: {
-          symbol: 'DOW JONES',
-          price: results['DIA']?.price ?? 521.37,
-          change24h: results['DIA']?.change ?? -1.24,
-          formatted: `$${(results['DIA']?.price ?? 521.37).toFixed(2)}`
-        },
-        IWM: {
-          symbol: 'RUSSELL 2000',
-          price: results['IWM']?.price ?? 241.80,
-          change24h: results['IWM']?.change ?? 0.42,
-          formatted: `$${(results['IWM']?.price ?? 241.80).toFixed(2)}`
-        },
-        EWU: {
-          symbol: 'FTSE 100',
-          price: results['EWU']?.price ?? 38.45,
-          change24h: results['EWU']?.change ?? 0.31,
-          formatted: `$${(results['EWU']?.price ?? 38.45).toFixed(2)}`
-        },
-        EWG: {
-          symbol: 'DAX 40',
-          price: results['EWG']?.price ?? 35.90,
-          change24h: results['EWG']?.change ?? 0.64,
-          formatted: `$${(results['EWG']?.price ?? 35.90).toFixed(2)}`
-        },
-        FEZ: {
-          symbol: 'EURO STOXX 50',
-          price: results['FEZ']?.price ?? 53.20,
-          change24h: results['FEZ']?.change ?? 0.48,
-          formatted: `$${(results['FEZ']?.price ?? 53.20).toFixed(2)}`
-        },
-        EWJ: {
-          symbol: 'NIKKEI 225',
-          price: results['EWJ']?.price ?? 71.15,
-          change24h: results['EWJ']?.change ?? 0.85,
-          formatted: `$${(results['EWJ']?.price ?? 71.15).toFixed(2)}`
-        },
-        NVDA: {
-          symbol: 'NVIDIA',
-          price: results['NVDA']?.price ?? 210.96,
-          change24h: results['NVDA']?.change ?? -0.59,
-          formatted: `$${(results['NVDA']?.price ?? 210.96).toFixed(2)}`
-        },
-        AAPL: {
-          symbol: 'APPLE',
-          price: results['AAPL']?.price ?? 347.73,
-          change24h: results['AAPL']?.change ?? -0.14,
-          formatted: `$${(results['AAPL']?.price ?? 347.73).toFixed(2)}`
-        },
-        MSFT: {
-          symbol: 'MICROSOFT',
-          price: results['MSFT']?.price ?? 468.50,
-          change24h: results['MSFT']?.change ?? 0.74,
-          formatted: `$${(results['MSFT']?.price ?? 468.50).toFixed(2)}`
-        },
-        AMZN: {
-          symbol: 'AMAZON',
-          price: results['AMZN']?.price ?? 229.40,
-          change24h: results['AMZN']?.change ?? 1.12,
-          formatted: `$${(results['AMZN']?.price ?? 229.40).toFixed(2)}`
-        },
-        GOOGL: {
-          symbol: 'ALPHABET',
-          price: results['GOOGL']?.price ?? 198.60,
-          change24h: results['GOOGL']?.change ?? 0.53,
-          formatted: `$${(results['GOOGL']?.price ?? 198.60).toFixed(2)}`
-        },
-        TSLA: {
-          symbol: 'TESLA',
-          price: results['TSLA']?.price ?? 372.22,
-          change24h: results['TSLA']?.change ?? -0.63,
-          formatted: `$${(results['TSLA']?.price ?? 372.22).toFixed(2)}`
-        },
-        META: {
-          symbol: 'META',
-          price: results['META']?.price ?? 618.30,
-          change24h: results['META']?.change ?? 0.91,
-          formatted: `$${(results['META']?.price ?? 618.30).toFixed(2)}`
-        }
-      }
-    };
-
+    // Cache partial results too: empty groups are honest, and retrying every second
+    // only adds upstream load without producing prices.
     marketCache = { data: payload, timestamp: Date.now() };
 
     return {
@@ -268,19 +177,29 @@ export const handler: Handler = async (event) => {
         "Cache-Control": isBypass
           ? "no-store, no-cache, must-revalidate, proxy-revalidate"
           : "public, max-age=30, s-maxage=30",
-        ...(isBypass ? { "Pragma": "no-cache", "Expires": "0" } : {})
+        ...(isBypass ? { "Pragma": "no-cache", "Expires": "0" } : {}),
       },
       body: JSON.stringify(payload),
     };
   } catch (error: any) {
     console.error("Error in netlify /api/market:", error?.message || error);
     return {
-      statusCode: 500,
+      statusCode: 200,
       headers: {
         "Content-Type": "application/json",
         "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "no-store",
       },
-      body: JSON.stringify({ error: "Failed to fetch market data" }),
+      body: JSON.stringify({
+        asOf: new Date().toISOString(),
+        delayed: true,
+        okCount: 0,
+        missing: ALL_SYMBOLS,
+        unavailable: true,
+        crypto: {},
+        commodities: {},
+        stocks: {},
+      }),
     };
   }
 };

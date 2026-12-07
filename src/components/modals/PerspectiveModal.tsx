@@ -181,10 +181,10 @@ export function PerspectiveModal({
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono text-xs font-black uppercase tracking-wider text-emerald-500 dark:text-emerald-400">
                       {allPerspectives.length >= 4
-                        ? '🟢 100% CROSS-WIRE CONSENSUS'
+                        ? `${allPerspectives.length} OUTLETS COMPARED`
                         : allPerspectives.length === 3
-                          ? '🔵 3-OUTLET WIRE CONSENSUS'
-                          : '🟡 MULTI-SOURCE VERIFICATION'}
+                          ? '3 OUTLETS COMPARED'
+                          : '2 OUTLETS COMPARED'}
                     </span>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-black/20 dark:bg-white/10 text-[var(--ink-muted)] border border-[var(--border)]">
                       {timelineNodes.length} TIMELINE EVENTS TRACKED
@@ -192,8 +192,8 @@ export function PerspectiveModal({
                   </div>
                   <p className="text-[11px] text-[var(--ink-muted)] mt-1 font-sans">
                     {activeTab === 'timeline'
-                      ? 'Chronological narrative chain: Track how this developing story broke and evolved across independent reporting desks.'
-                      : 'Multi-outlet factual corroboration: Core facts confirmed across distinct editorial desks with no conflicting retractions.'}
+                      ? 'Chronological narrative chain: how this developing story broke and evolved across the outlets sampled.'
+                      : 'Heuristic comparison of headline and summary wording only — not a verification of accuracy or editorial intent.'}
                   </p>
                 </div>
               </div>
@@ -201,7 +201,7 @@ export function PerspectiveModal({
                 {/* Dynamic Consensus Score Gauge Bar */}
                 <div className="sm:text-right shrink-0">
                   <div className="font-mono text-[10px] text-[var(--ink-muted)] uppercase tracking-wider mb-1">
-                    FACTUAL AGREEMENT
+                    SHARED-FACT OVERLAP
                   </div>
                   <div className="flex items-center gap-2">
                     <div className="w-24 sm:w-28 h-2 bg-black/20 dark:bg-white/10 rounded-full overflow-hidden">
@@ -210,8 +210,11 @@ export function PerspectiveModal({
                         style={{ width: `${framingDiff.agreementPct}%` }}
                       />
                     </div>
-                    <span className="font-mono text-xs font-bold text-[var(--ink)]">
-                      {framingDiff.agreementPct}%
+                    <span
+                      className="font-mono text-xs font-bold text-[var(--ink)]"
+                      title="Average pairwise overlap of figures, percentages, tickers and named entities in the sampled headlines/summaries"
+                    >
+                      {framingDiff.agreementPct > 0 ? `${framingDiff.agreementPct}%` : 'n/a'}
                     </span>
                   </div>
                 </div>

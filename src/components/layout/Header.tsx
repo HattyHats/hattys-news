@@ -101,7 +101,7 @@ export function Header({
                 <button 
                   className="ibtn w-7 h-7 sm:w-8 sm:h-8 p-0 flex items-center justify-center font-mono text-xs shrink-0 bg-red-500/10 text-red-500 border border-red-500/30 shadow-[0_0_8px_rgba(239,68,68,0.25)] cursor-pointer" 
                   onClick={onOpenDoomsday}
-                  title="Doomsday Clock: 90 Seconds to Midnight"
+                  title="Doomsday Clock (as of Jan 27, 2026): 85 Seconds to Midnight"
                 >
                   <Clock className="w-3.5 h-3.5 text-red-500 animate-pulse" />
                 </button>
@@ -398,11 +398,11 @@ export function Header({
               <button 
                 className="ibtn w-auto px-2 py-1 flex items-center gap-1 font-mono text-[11px] shrink-0 bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/30 shadow-[0_0_8px_rgba(239,68,68,0.2)] transition-all cursor-pointer" 
                 onClick={onOpenDoomsday}
-                title="Doomsday Clock: 90 Seconds to Midnight"
+                title="Doomsday Clock (as of Jan 27, 2026): 85 Seconds to Midnight"
               >
                 <Clock className="w-3.5 h-3.5 text-red-500 animate-pulse shrink-0" />
                 <span className="font-bold tracking-tight text-[11px] text-red-500">
-                  90s<span className="hidden 2xl:inline ml-1 font-normal text-[10px]">MIDNIGHT</span>
+                  85s<span className="hidden 2xl:inline ml-1 font-normal text-[10px]">MIDNIGHT</span>
                 </span>
               </button>
             )}

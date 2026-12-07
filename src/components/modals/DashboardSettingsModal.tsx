@@ -394,14 +394,14 @@ export function DashboardSettingsModal({
               <div className="flex items-center gap-2">
                 <span className="text-sm">🏷️</span>
                 <span className="text-xs font-mono font-bold text-[var(--ink)]">
-                  LIVE ASSET MENTION TAGGING
+                  ASSET MENTION TAGGING
                 </span>
                 <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold leading-none bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                  LIVE
+                  AUTO
                 </span>
               </div>
               <p className="text-[11px] text-[var(--ink-muted)] mt-1 leading-snug">
-                Detects $BTC, $ETH, $NVDA, Gold, and Oil mentions in headlines with real-time price & 24h change chips. 1-click filters all matching articles.
+                Detects $BTC, $ETH, $NVDA, Gold, and Oil mentions in headlines with delayed price & 24h change chips. 1-click filters all matching articles.
               </p>
             </div>
             <button

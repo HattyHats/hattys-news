@@ -84,12 +84,12 @@ export function NotificationModal({
             {isEnabled ? <BellRing className="w-6 h-6 animate-bounce" /> : <Bell className="w-6 h-6" />}
           </div>
 
-          <div className="cs mb-1">REAL-TIME DISPATCH ALERTS</div>
+          <div className="cs mb-1">DISPATCH ALERTS</div>
           <h2 className="font-display text-2xl sm:text-4xl text-[var(--ink)] mb-2 leading-tight">
             BREAKING NEWS NOTIFICATIONS
           </h2>
           <p className="text-xs text-[var(--ink-muted)] max-w-md mx-auto mb-4 leading-relaxed">
-            Get instant native notifications whenever high-impact breaking global stories or crypto catalyst dispatches drop.
+            Get native notifications while a Hatty&apos;s News tab is open whenever high-impact breaking global stories or crypto catalyst dispatches drop.
           </p>
 
           {/* Status Badge */}

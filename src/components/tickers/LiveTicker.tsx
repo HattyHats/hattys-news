@@ -14,7 +14,7 @@ interface LiveTickerProps {
   articles?: Article[];
   onSelectSymbol?: (symbol: string) => void;
   onOpenArticle?: (article: Article) => void;
-  onBatchPriceTick?: (updates: Record<string, { price: number; change: number; formatted: string }>) => void;
+  onBatchPriceTick?: (updates: Record<string, { price: number; change?: number; formatted: string }>) => void;
 }
 
 function formatCryptoPrice(rawPrice: number): string {
@@ -91,8 +91,8 @@ export const LiveTicker = memo(function LiveTicker({
   );
 
   // Buffer high-frequency Coinbase WS messages and flush cleanly in batches
-  const uiPendingRef = useRef<Record<string, { price: number; open: number; change: number; formatted: string; sym: string }>>({});
-  const parentPendingRef = useRef<Record<string, { price: number; change: number; formatted: string }>>({});
+  const uiPendingRef = useRef<Record<string, { price: number; open: number; change?: number; formatted: string; sym: string }>>({});
+  const parentPendingRef = useRef<Record<string, { price: number; change?: number; formatted: string }>>({});
   const flashResetTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -102,30 +102,36 @@ export const LiveTicker = memo(function LiveTicker({
         const cgRes = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,dogecoin,ripple,near,cardano&vs_currencies=usd&include_24hr_change=true');
         if (cgRes.ok && !cancelled) {
           const cg = await cgRes.json();
-          const map: Record<string, { price: number; change: number }> = {
-            'BTC-USD': { price: cg.bitcoin?.usd, change: cg.bitcoin?.usd_24h_change || 0 },
-            'ETH-USD': { price: cg.ethereum?.usd, change: cg.ethereum?.usd_24h_change || 0 },
-            'SOL-USD': { price: cg.solana?.usd, change: cg.solana?.usd_24h_change || 0 },
-            'DOGE-USD': { price: cg.dogecoin?.usd, change: cg.dogecoin?.usd_24h_change || 0 },
-            'XRP-USD': { price: cg.ripple?.usd, change: cg.ripple?.usd_24h_change || 0 },
-            'NEAR-USD': { price: cg.near?.usd, change: cg.near?.usd_24h_change || 0 },
-            'ADA-USD': { price: cg.cardano?.usd, change: cg.cardano?.usd_24h_change || 0 },
+          // `usd_24h_change` can be missing while `usd` is present. Missing means
+          // unknown, not 0.00% — leave changeKnown false and send no change up.
+          const num = (value: unknown): number | undefined =>
+            typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+          const map: Record<string, { price?: number; change?: number }> = {
+            'BTC-USD': { price: num(cg.bitcoin?.usd), change: num(cg.bitcoin?.usd_24h_change) },
+            'ETH-USD': { price: num(cg.ethereum?.usd), change: num(cg.ethereum?.usd_24h_change) },
+            'SOL-USD': { price: num(cg.solana?.usd), change: num(cg.solana?.usd_24h_change) },
+            'DOGE-USD': { price: num(cg.dogecoin?.usd), change: num(cg.dogecoin?.usd_24h_change) },
+            'XRP-USD': { price: num(cg.ripple?.usd), change: num(cg.ripple?.usd_24h_change) },
+            'NEAR-USD': { price: num(cg.near?.usd), change: num(cg.near?.usd_24h_change) },
+            'ADA-USD': { price: num(cg.cardano?.usd), change: num(cg.cardano?.usd_24h_change) },
           };
 
-          const parentUpdates: Record<string, { price: number; change: number; formatted: string }> = {};
+          const parentUpdates: Record<string, { price: number; change?: number; formatted: string }> = {};
           setTokens(prev => {
             const next = { ...prev };
             for (const [id, val] of Object.entries(map)) {
-              if (val.price && next[id]) {
-                const formatted = formatCryptoPrice(val.price);
-                next[id] = {
-                  ...next[id],
-                  price: val.price,
-                  change24h: val.change,
-                  formatted,
-                };
-                parentUpdates[next[id].symbol] = { price: val.price, change: val.change, formatted };
-              }
+              if (!val.price || !next[id]) continue;
+              const formatted = formatCryptoPrice(val.price);
+              const hasChange = typeof val.change === 'number';
+              next[id] = {
+                ...next[id],
+                price: val.price,
+                ...(hasChange ? { change24h: val.change as number, changeKnown: true } : {}),
+                formatted,
+              };
+              parentUpdates[next[id].symbol] = hasChange
+                ? { price: val.price, change: val.change, formatted }
+                : { price: val.price, formatted };
             }
             return next;
           });
@@ -146,14 +152,15 @@ export const LiveTicker = memo(function LiveTicker({
               const rawPrice = parseFloat(data.price);
               const sym = id.split('-')[0];
               const formatted = formatCryptoPrice(rawPrice);
-              const fallbackToken = DEFAULT_TOKENS[id];
-              const open = parseFloat(data.open_24h) || fallbackToken?.open24h || rawPrice;
-              const computedChange = open ? ((rawPrice - open) / open) * 100 : (fallbackToken?.change24h ?? 0);
+              // /ticker does not return open_24h. Without a real 24h open we must not
+              // invent a 0.00% move — keep the last known change and send no change up.
+              const rawOpen = parseFloat(data.open_24h);
+              const hasOpen = Number.isFinite(rawOpen) && rawOpen > 0;
               setTokens(prev => {
                 const current = prev[id];
                 if (!current) return prev;
-                const prevOpen = parseFloat(data.open_24h) || current.open24h || rawPrice;
-                const change = prevOpen ? ((rawPrice - prevOpen) / prevOpen) * 100 : current.change24h;
+                const prevOpen = hasOpen ? rawOpen : current.open24h;
+                const change = hasOpen && prevOpen > 0 ? ((rawPrice - prevOpen) / prevOpen) * 100 : current.change24h;
                 return {
                   ...prev,
                   [id]: {
@@ -161,11 +168,12 @@ export const LiveTicker = memo(function LiveTicker({
                     price: rawPrice,
                     open24h: prevOpen,
                     change24h: change,
+                    changeKnown: current.changeKnown === true || hasOpen,
                     formatted,
                   }
                 };
               });
-              cbParentUpdates[sym] = { price: rawPrice, change: computedChange, formatted };
+              cbParentUpdates[sym] = { price: rawPrice, change: hasOpen ? ((rawPrice - rawOpen) / rawOpen) * 100 : undefined, formatted };
             }
           } catch {}
         })
@@ -204,12 +212,13 @@ export const LiveTicker = memo(function LiveTicker({
             if (data.type === 'ticker' && data.product_id && data.price) {
               const productId = data.product_id as string;
               const rawPrice = parseFloat(data.price);
-              const open = parseFloat(data.open_24h) || rawPrice;
-              const change = open ? ((rawPrice - open) / open) * 100 : 0;
+              const rawOpen = parseFloat(data.open_24h);
+              const hasOpen = Number.isFinite(rawOpen) && rawOpen > 0;
+              const change = hasOpen ? ((rawPrice - rawOpen) / rawOpen) * 100 : undefined;
               const sym = productId.split('-')[0];
               const formatted = formatCryptoPrice(rawPrice);
 
-              uiPendingRef.current[productId] = { price: rawPrice, open, change, formatted, sym };
+              uiPendingRef.current[productId] = { price: rawPrice, open: hasOpen ? rawOpen : 0, change, formatted, sym };
               parentPendingRef.current[sym] = { price: rawPrice, change, formatted };
             }
           } catch {}
@@ -249,12 +258,14 @@ export const LiveTicker = memo(function LiveTicker({
           const prevPrice = cur[productId]?.price ?? u.price;
           const flash = u.price > prevPrice ? 'up' : u.price < prevPrice ? 'down' : null;
           if (flash) anyFlash = true;
+          const prevToken = cur[productId];
           next[productId] = {
             symbol: u.sym,
             name: productId,
             price: u.price,
-            open24h: u.open,
-            change24h: u.change,
+            open24h: u.open > 0 ? u.open : (prevToken?.open24h ?? 0),
+            change24h: u.change ?? prevToken?.change24h ?? 0,
+            changeKnown: prevToken?.changeKnown === true || u.change !== undefined,
             flash,
             formatted: u.formatted,
           };
@@ -313,8 +324,10 @@ export const LiveTicker = memo(function LiveTicker({
     <>
       <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-1">
         {(Object.values(tokens) as TickerToken[]).map((t) => {
+          const hasQuote = t.price > 0;
+          const hasChange = t.changeKnown === true;
           const isUp = t.change24h >= 0;
-          const isBigMover = Math.abs(t.change24h) >= 2;
+          const isBigMover = hasQuote && hasChange && Math.abs(t.change24h) >= 2;
           const isSelected = cleanActive === t.symbol.toLowerCase();
           return (
             <button
@@ -328,11 +341,13 @@ export const LiveTicker = memo(function LiveTicker({
               onMouseEnter={(e) => handlePillEnter(t, e.currentTarget)}
               onMouseLeave={handlePillLeave}
               title={
-                isSelected
-                  ? `Filtering by ${t.symbol} — click again to clear`
-                  : isBigMover
-                    ? `Big Mover (${isUp ? '+' : ''}${t.change24h.toFixed(2)}%) — hover for driving headlines or click to filter`
-                    : `Hover for ${t.symbol} headlines or click to filter news`
+                !hasQuote
+                  ? `${t.symbol} — waiting for a live quote`
+                  : isSelected
+                    ? `Filtering by ${t.symbol} — click again to clear`
+                    : isBigMover
+                      ? `Big Mover (${isUp ? '+' : ''}${t.change24h.toFixed(2)}%) — hover for driving headlines or click to filter`
+                      : `Hover for ${t.symbol} headlines or click to filter news`
               }
               className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-md border text-xs font-mono shrink-0 transition-all cursor-pointer active:scale-95 ${
                 isSelected
@@ -348,7 +363,7 @@ export const LiveTicker = memo(function LiveTicker({
                         : 'bg-[var(--surface)] border-[var(--border)] hover:border-[var(--accent)]/60 text-[var(--ink)]'
               }`}
             >
-              {isBigMover && (
+              {isBigMover && hasQuote && (
                 <span
                   className={`w-1.5 h-1.5 rounded-full animate-pulse shrink-0 ${
                     isUp ? 'bg-emerald-400' : 'bg-rose-500'
@@ -356,15 +371,17 @@ export const LiveTicker = memo(function LiveTicker({
                 />
               )}
               <span className={`font-bold ${isSelected ? 'text-[var(--accent)]' : ''}`}>{t.symbol}</span>
-              <span className="font-semibold">{t.formatted}</span>
-              <span
-                className={`text-[10px] font-bold flex items-center ${
-                  isUp ? 'text-emerald-400' : 'text-rose-500'
-                }`}
-              >
-                {isUp ? '▲' : '▼'}
-                {Math.abs(t.change24h).toFixed(2)}%
-              </span>
+              <span className="font-semibold">{hasQuote ? t.formatted : '—'}</span>
+              {hasQuote && hasChange && (
+                <span
+                  className={`text-[10px] font-bold flex items-center ${
+                    isUp ? 'text-emerald-400' : 'text-rose-500'
+                  }`}
+                >
+                  {isUp ? '▲' : '▼'}
+                  {Math.abs(t.change24h).toFixed(2)}%
+                </span>
+              )}
             </button>
           );
         })}
