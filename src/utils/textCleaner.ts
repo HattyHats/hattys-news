@@ -106,7 +106,11 @@ export function cleanWireSnippet(rawSnippet: string, cleanedTitle: string): stri
   if (normTitle && normSnippet.startsWith(normTitle.slice(0, Math.min(35, normTitle.length)))) {
     return '';
   }
-  return decoded.slice(0, 150).trim();
+  if (decoded.length <= 155) return decoded;
+  const cut = decoded.slice(0, 155);
+  const lastSpace = cut.lastIndexOf(' ');
+  const clean = (lastSpace > 90 ? cut.slice(0, lastSpace) : cut).replace(/[,;:\-–—]+$/, '').trim();
+  return `${clean}…`;
 }
 
 export function extractReadableBody(rawHtml: string, cleanedTitle: string): { fullText: string; readingMinutes: number } {

@@ -473,7 +473,7 @@ export function buildArticleTakeaways(
     );
   } else {
     takeaways.push(
-      `Direct wire dispatch from ${outlet.name} • Live cross-checking active across ${cardMode === 'world' ? '45+ global' : '24+ crypto'} news desks.`
+      `Direct wire dispatch from ${outlet.name} • No corroborating wire found for this story yet.`
     );
   }
 

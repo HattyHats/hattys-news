@@ -77,7 +77,7 @@ export function KeyboardShortcutsModal({
           initial={{ opacity: 0, scale: 0.95, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 12 }}
-          className="relative w-full max-w-2xl bg-[var(--surface-solid)] border border-[var(--border)] rounded-2xl shadow-2xl z-10 text-[var(--ink)] overflow-hidden flex flex-col max-h-[88dvh]"
+          className="tap-surface relative w-full max-w-2xl bg-[var(--surface-solid)] border border-[var(--border)] rounded-2xl shadow-2xl z-10 text-[var(--ink)] overflow-hidden flex flex-col max-h-[88dvh]"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}

@@ -1,32 +1,39 @@
-import React, { memo } from 'react';
 import {
   Flame,
-  Clock,
   Bookmark,
-  Camera,
-  Share2,
   Check,
-  ShieldCheck,
   BookOpen,
-  GitCommitHorizontal,
-  Zap,
-  Eye,
   ExternalLink,
+  Share2,
+  Radio,
+  GitCommitHorizontal,
+  Play,
+  Pause,
 } from 'lucide-react';
 import { Article, AppMode, DashboardSettings } from '../../types';
 import { CardImage } from '../cards/CardImage';
-import { detectAssetsInArticle, detectStoryImpact, getOutletBadge, isGlobalBlindspot } from '../../utils/classifier';
-import { getBrokeFirstInfo, getCoverageVelocityInfo } from '../../utils/clustering';
+import { detectAssetsInArticle, getOutletBadge } from '../../utils/classifier';
 import { formatTimeAgo } from '../../utils/formatters';
 import { CRYPTO_CATEGORIES, WORLD_CATEGORIES } from '../../config/feeds';
+import { TerminalAudioPlayer } from '../../hooks/useTerminalAudioPlayer';
+import { buildBriefTracks, getBriefQueueLabel } from '../../utils/brief';
 
-const EMPTY_RELATED: Article[] = [];
+export const FRONT_PAGE_STORY_COUNT = 13;
+export const FRONT_PAGE_LATEST_OFFSET = 1;
+export const FRONT_PAGE_MORE_OFFSET = 7;
+export const FRONT_PAGE_BAND_OFFSET = 10;
 
 interface FrontPageHeroProps {
   leadArticle: Article;
-  developingArticles: Article[];
+  latestArticles: Article[];
+  moreArticles: Article[];
+  bandArticles: Article[];
+  briefStories: Article[];
+  showBrief: boolean;
+  showFullBrief: boolean;
+  onToggleFullBrief: () => void;
   mode: AppMode;
-  isDark: boolean;
+  isDesktop: boolean;
   savedIds: Set<string>;
   readIds: Set<string>;
   lastVisitTime: number;
@@ -36,19 +43,36 @@ interface FrontPageHeroProps {
   marketQuotes: Record<string, { price: number; change24h: number; formatted: string }>;
   clusterMap: Map<string, Article[]>;
   searchQuery: string;
+  audioPlayer: TerminalAudioPlayer;
   onOpenArticle: (article: Article) => void;
   onToggleSave: (article: Article) => void;
   onCopyLink: (id: string, link: string) => void;
-  onOpenSnapshot: (article: Article) => void;
   onOpenPerspective: (article: Article, related: Article[], initialTab?: 'compare' | 'timeline') => void;
   onSetQuery: (q: string | ((prev: string) => string)) => void;
 }
 
-export const FrontPageHero = memo(function FrontPageHero({
+const MARKET_ROWS = [
+  { key: 'BTC', short: 'BTC', label: 'BITCOIN' },
+  { key: 'ETH', short: 'ETH', label: 'ETHEREUM' },
+  { key: 'SPY', short: 'SPY', label: 'S&P 500' },
+  { key: 'GOLD', short: 'XAU', label: 'GOLD SPOT' },
+];
+
+function isLiveQuote(quote?: { price: number; formatted: string }) {
+  return Boolean(quote && quote.price > 0 && quote.formatted && quote.formatted !== '—');
+}
+
+export function FrontPageHero({
   leadArticle,
-  developingArticles,
+  latestArticles,
+  moreArticles,
+  bandArticles,
+  briefStories,
+  showBrief,
+  showFullBrief,
+  onToggleFullBrief,
   mode,
-  isDark,
+  isDesktop,
   savedIds,
   readIds,
   lastVisitTime,
@@ -58,174 +82,169 @@ export const FrontPageHero = memo(function FrontPageHero({
   marketQuotes,
   clusterMap,
   searchQuery,
+  audioPlayer,
   onOpenArticle,
   onToggleSave,
   onCopyLink,
-  onOpenSnapshot,
   onOpenPerspective,
   onSetQuery,
 }: FrontPageHeroProps) {
+  const isWorldMode = mode === 'world';
   const leadMode = leadArticle.mode || mode;
   const categories = leadMode === 'world' ? WORLD_CATEGORIES : CRYPTO_CATEGORIES;
-  const leadCat = categories.find(c => c.id === leadArticle.primaryCat) || categories[0];
+  const categoryFor = (article: Article) =>
+    categories.find(c => c.id === article.primaryCat) || categories[0];
+  const leadCat = categoryFor(leadArticle);
   const leadOutlet = getOutletBadge(leadArticle.src);
-  const leadRelated = clusterMap.get(leadArticle.id) || EMPTY_RELATED;
-  const leadVelocity = getCoverageVelocityInfo(leadArticle, leadRelated);
-  const leadBrokeFirst = getBrokeFirstInfo(leadArticle, leadRelated);
-  const leadImpact = detectStoryImpact(leadArticle.title, leadArticle.snippet);
-  const leadBlindspot = leadMode === 'world' && leadRelated.length > 0 && isGlobalBlindspot(leadArticle, leadRelated);
+  const leadRelated = clusterMap.get(leadArticle.id) || [];
+  const hasLeadWires = leadRelated.length > 0;
+  const leadWireCount = leadRelated.length + 1;
+  const leadSaved = savedIds.has(leadArticle.id);
+  const leadIsNew = leadArticle.date.getTime() > lastVisitTime;
+  const leadGlowClass =
+    focusedIdx === 0
+      ? isWorldMode
+        ? 'border-[var(--accent)] ring-2 ring-[var(--accent)] shadow-[0_0_28px_rgba(37,99,235,0.22)]'
+        : 'border-[var(--accent)] ring-2 ring-[var(--accent)] shadow-[0_0_28px_rgba(239,68,68,0.22)]'
+      : isWorldMode
+        ? 'border-[var(--accent)]/30 shadow-[0_26px_60px_-42px_rgba(37,99,235,0.65)]'
+        : 'border-[var(--accent)]/30 shadow-[0_26px_60px_-42px_rgba(220,38,38,0.65)]';
+
   const leadAssets = dashboardSettings.showAssetTags
     ? detectAssetsInArticle(leadArticle.title, leadArticle.snippet, marketQuotes, leadMode)
     : [];
-  const leadSaved = savedIds.has(leadArticle.id);
-  const leadIsNew = leadArticle.date.getTime() > lastVisitTime;
-  const leadFocused = focusedIdx === 0;
+
+  const newCount = latestArticles.filter(a => a.date.getTime() > lastVisitTime).length;
+  const liveQuoteCount = MARKET_ROWS.filter(row => isLiveQuote(marketQuotes[row.key])).length;
+
+  const editionLabel = isWorldMode ? 'GLOBAL' : 'CRYPTO';
+  const briefQueueLabel = getBriefQueueLabel(mode);
+  const briefIsPlaying = audioPlayer.isActive && audioPlayer.sourceLabel === briefQueueLabel;
+  const briefTracks = buildBriefTracks(briefStories, mode);
+
+  const toggleBriefPlayback = () => {
+    if (briefIsPlaying) {
+      audioPlayer.togglePlayPause();
+      return;
+    }
+    if (briefTracks.length > 0) {
+      audioPlayer.playQueue(briefTracks, 0, briefQueueLabel);
+    }
+  };
 
   return (
-    <section
-      aria-label="Front Page Lead Story and Developing Wire"
-      className="mb-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch"
-    >
-      {/* LEFT (60%): Flagship Lead Story Hero */}
-      <article
-        data-article-idx={0}
-        className={`lg:col-span-7 group rounded-2xl border overflow-hidden flex flex-col transition-all ${
-          leadFocused
-            ? 'ring-2 ring-[var(--accent)] border-[var(--accent)] shadow-[0_0_28px_rgba(239,68,68,0.25)]'
-            : mode === 'world'
-              ? isDark
-                ? 'bg-[var(--surface-solid)] border-blue-500/30 hover:border-blue-400/60 shadow-2xl'
-                : 'bg-white border-blue-200 hover:border-blue-400 shadow-lg'
-              : isDark
-                ? 'bg-[var(--surface-solid)] border-red-500/30 hover:border-red-400/60 shadow-2xl'
-                : 'bg-white border-red-200 hover:border-red-400 shadow-lg'
-        }`}
-      >
-        {/* Crisp Hero Photo */}
-        <div
-          onClick={() => onOpenArticle(leadArticle)}
-          className="relative w-full h-[220px] sm:h-[290px] lg:h-[310px] overflow-hidden bg-[#0c0c10] cursor-pointer shrink-0"
+    <section aria-label="Front page lead story and latest wire" className="mb-6">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_356px] lg:items-start">
+        {/* Lead story (row 1, left) */}
+        <article
+          data-article-idx={0}
+          className={`relative overflow-hidden rounded-2xl border bg-[var(--surface)] transition-shadow lg:col-start-1 lg:row-start-1 ${leadGlowClass}`}
         >
-          <CardImage article={leadArticle} mode={leadMode} priority={true} />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent pointer-events-none" />
-
-          {/* Top-Left Editorial Badges (right-28 prevents touching Save/Snapshot/Share icons on 390px mobile) */}
-          <div className="absolute top-3 left-3 right-28 flex items-center gap-1.5 flex-wrap pointer-events-none">
-            <span className="px-2.5 py-1 rounded-md text-[10px] font-mono font-black tracking-wider uppercase bg-[var(--accent)] text-white shadow-lg flex items-center gap-1">
-              <Flame className="w-3 h-3 fill-white" />
-              <span>FRONT PAGE LEAD</span>
-            </span>
-            {leadImpact ? (
-              <span className={`px-2 py-0.5 rounded-md text-[9.5px] font-mono font-black tracking-wider uppercase bg-black/80 border ${leadImpact.badgeClass}`}>
-                {leadImpact.label}
-              </span>
-            ) : leadBlindspot ? (
-              <span className="px-2 py-0.5 rounded-md text-[9.5px] font-mono font-black tracking-wider uppercase bg-black/85 text-amber-400 border border-amber-500/40 flex items-center gap-1">
-                <Eye className="w-3 h-3" />
-                <span>BLINDSPOT</span>
-              </span>
-            ) : (
-              <span className={`px-2 py-0.5 rounded-md text-[9.5px] font-mono font-bold uppercase bg-black/75 ${leadCat.badgeClass || 'badge-all'}`}>
-                {leadCat.label}
-              </span>
-            )}
-          </div>
-
-          {/* Top-Right Quick Actions */}
-          <div
-            className="absolute top-3 right-3 flex items-center gap-1.5"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="relative h-[228px] overflow-hidden bg-[#0c0c10] sm:h-[300px] lg:h-[360px]">
+            <CardImage article={leadArticle} mode={leadMode} priority={true} />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-transparent" />
             <button
               type="button"
-              onClick={() => onToggleSave(leadArticle)}
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all cursor-pointer ${
-                leadSaved
-                  ? 'bg-amber-500 text-black shadow-lg'
-                  : 'bg-black/75 hover:bg-black text-gray-200 hover:text-white'
-              }`}
-              title={leadSaved ? 'Remove from Saved' : 'Save Lead Story'}
-            >
-              <Bookmark className={`w-3.5 h-3.5 ${leadSaved ? 'fill-black' : ''}`} />
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenSnapshot(leadArticle)}
-              className="w-8 h-8 rounded-full bg-black/75 hover:bg-black text-gray-200 hover:text-white flex items-center justify-center transition-all opacity-90 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
-              title="Generate Shareable Snapshot Card"
-            >
-              <Camera className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onCopyLink(leadArticle.id, leadArticle.link)}
-              className="w-8 h-8 rounded-full bg-black/75 hover:bg-black text-gray-200 hover:text-white flex items-center justify-center transition-all opacity-90 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
-              title="Copy Story Link"
-            >
-              {copiedId === leadArticle.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
-            </button>
-          </div>
+              onClick={() => onOpenArticle(leadArticle)}
+              aria-label={`Read lead story: ${leadArticle.title}`}
+              className="absolute inset-0 z-[1] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+            />
 
-          {/* Bottom Image Source Pill */}
-          <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 text-[11px] font-mono text-white/95 pointer-events-none">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-sm">{leadOutlet.flag}</span>
-              <span className="font-black tracking-wider uppercase truncate">{leadOutlet.name}</span>
-              {leadBrokeFirst?.isCurrentArticle && (
-                <span className="px-1.5 py-[1px] rounded bg-amber-500 text-black text-[9px] font-black shrink-0">
-                  ⚡ BROKE 1ST
-                </span>
-              )}
+            <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-1.5">
+              <span className="inline-flex h-6 items-center gap-1.5 rounded bg-[var(--accent)] px-2 font-mono text-[8.5px] font-bold uppercase tracking-[0.1em] text-white shadow-lg">
+                <Flame className="h-3 w-3 fill-current" />
+                FRONT PAGE LEAD
+              </span>
             </div>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-black/65 text-[10px] shrink-0">
-              {leadIsNew && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
-              <Clock className="w-3 h-3 opacity-75" />
-              <span>{formatTimeAgo(leadArticle.date)}</span>
-            </span>
-          </div>
-        </div>
 
-        {/* Hero Editorial Body */}
-        <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3">
-          <div>
-            <h1 className="font-sans font-extrabold text-xl sm:text-2xl lg:text-[26px] leading-tight text-[var(--ink)] tracking-tight mb-2.5">
+            <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => onOpenArticle(leadArticle)}
-                className="text-left hover:text-[var(--accent)] transition-colors cursor-pointer"
+                onClick={() => onToggleSave(leadArticle)}
+                aria-pressed={leadSaved}
+                aria-label={leadSaved ? 'Remove lead story from saved' : 'Save lead story'}
+                title={leadSaved ? 'Remove from Saved' : 'Save lead story'}
+                className={`flex h-10 w-10 items-center justify-center rounded-full backdrop-blur-sm transition-colors cursor-pointer ${
+                  leadSaved
+                    ? 'bg-amber-500 text-black shadow-lg'
+                    : 'bg-black/65 text-gray-200 hover:bg-black hover:text-white'
+                }`}
               >
-                {leadArticle.title}
+                <Bookmark className={`h-3.5 w-3.5 ${leadSaved ? 'fill-black' : ''}`} />
               </button>
-            </h1>
+              <button
+                type="button"
+                onClick={() => onCopyLink(leadArticle.id, leadArticle.link)}
+                aria-label={copiedId === leadArticle.id ? 'Lead story link copied' : 'Copy lead story link'}
+                title="Copy story link"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-black/65 text-gray-200 backdrop-blur-sm transition-colors hover:bg-black hover:text-white cursor-pointer"
+              >
+                {copiedId === leadArticle.id ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <Share2 className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
 
-            <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-relaxed line-clamp-3 mb-3">
-              {leadArticle.snippet || `Verified lead intelligence report from ${leadOutlet.name}. Open the Terminal Reader for full coverage and multi-wire verification.`}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] px-4 pb-4 sm:px-5 sm:pb-5">
+              <div
+                className={`mb-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.14em] ${
+                  isWorldMode ? 'text-blue-200' : 'text-red-200'
+                }`}
+              >
+                {leadCat.label} · {leadMode === 'world' ? 'GLOBAL DESK' : 'CRYPTO DESK'}
+              </div>
+              <h1 className="line-clamp-3 max-w-[900px] text-[23px] font-extrabold leading-[1.08] tracking-[-0.015em] text-white [text-shadow:0_3px_24px_rgba(0,0,0,0.65)] sm:text-[30px] lg:text-[38px]">
+                {leadArticle.title}
+              </h1>
+              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[8.5px] uppercase tracking-[0.06em] text-white/75 sm:text-[9.5px]">
+                <span className="inline-flex items-center gap-1 rounded border border-white/25 bg-white/10 px-1.5 py-0.5 font-bold text-white">
+                  <span>{leadOutlet.flag}</span>
+                  <span>{leadOutlet.name}</span>
+                </span>
+                <span className="opacity-40">·</span>
+                <span>{formatTimeAgo(leadArticle.date)}</span>
+                {leadIsNew && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
+                <span className="opacity-40">·</span>
+                <span className="text-emerald-300">
+                  {hasLeadWires ? `${leadWireCount} WIRES` : '1 SOURCE'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5">
+            <p className="mb-3 max-w-[860px] text-[12.5px] leading-relaxed text-[var(--ink-muted)] sm:text-[13.5px]">
+              {leadArticle.snippet ||
+                `Verified lead dispatch from ${leadOutlet.name}. Open the Terminal Reader for full coverage and multi-wire verification.`}
             </p>
 
-            {/* Live Asset Chips */}
             {leadAssets.length > 0 && (
-              <div className="flex items-center gap-1.5 flex-wrap mb-1">
+              <div className="mb-3 flex flex-wrap items-center gap-1.5">
                 {leadAssets.slice(0, 3).map(asset => {
                   const isUp = (asset.change24h ?? 0) >= 0;
+                  const isActive = searchQuery.toLowerCase() === asset.symbol.toLowerCase();
                   return (
                     <button
                       key={asset.id}
                       type="button"
-                      onClick={() => onSetQuery(prev => prev.toLowerCase() === asset.symbol.toLowerCase() ? '' : asset.symbol)}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-mono font-bold border transition-colors cursor-pointer ${
-                        searchQuery.toLowerCase() === asset.symbol.toLowerCase()
-                          ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
-                          : isDark
-                            ? 'bg-white/5 hover:bg-white/10 border-white/10 text-white'
-                            : 'bg-black/5 hover:bg-black/10 border-black/10 text-slate-800'
+                      onClick={() =>
+                        onSetQuery(prev => (prev.toLowerCase() === asset.symbol.toLowerCase() ? '' : asset.symbol))
+                      }
+                      className={`inline-flex min-h-10 items-center gap-1 rounded-md border px-2 font-mono text-[10.5px] font-bold transition-colors cursor-pointer ${
+                        isActive
+                          ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                          : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink)] hover:border-[var(--accent)]/50'
                       }`}
                     >
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: asset.color }} />
+                      <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: asset.color }} />
                       <span>${asset.symbol}</span>
-                      {asset.formatted && <span className="opacity-80 font-normal">{asset.formatted}</span>}
+                      {asset.formatted && <span className="font-normal opacity-80">{asset.formatted}</span>}
                       {typeof asset.change24h === 'number' && (
-                        <span className={`text-[9.5px] font-bold ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {isUp ? '▲' : '▼'}{Math.abs(asset.change24h).toFixed(1)}%
+                        <span className={`text-[9.5px] ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {isUp ? '▲' : '▼'}
+                          {Math.abs(asset.change24h).toFixed(1)}%
                         </span>
                       )}
                     </button>
@@ -233,204 +252,352 @@ export const FrontPageHero = memo(function FrontPageHero({
                 })}
               </div>
             )}
-          </div>
 
-          {/* Multi-Wire Verification + Clean CTA Row */}
-          <div className="space-y-2.5 pt-2 border-t border-[var(--border)]">
-            {leadRelated.length > 0 && leadVelocity && (
-              <div className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 flex-wrap ${
-                isDark ? 'bg-emerald-950/20 border-emerald-500/30' : 'bg-emerald-50 border-emerald-300'
-              }`}>
-                <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                  <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span className="text-[10.5px] font-mono font-black text-emerald-500 uppercase tracking-wider">
-                    +{leadRelated.length} CORROBORATING WIRES
-                  </span>
-                  <span className="text-[10px] font-mono text-[var(--ink-muted)] truncate hidden sm:inline">
-                    ({leadRelated.slice(0, 3).map(r => getOutletBadge(r.src).name).join(' · ')})
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onOpenPerspective(leadArticle, leadRelated, 'timeline')}
-                    className="px-2 py-1 rounded-md text-[10px] font-mono font-bold bg-black/15 dark:bg-white/10 hover:bg-black/25 dark:hover:bg-white/20 text-[var(--ink)] flex items-center gap-1 cursor-pointer"
-                  >
-                    <GitCommitHorizontal className="w-3 h-3 text-emerald-400" />
-                    <span>TIMELINE</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenPerspective(leadArticle, leadRelated, 'compare')}
-                    className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-bold text-white flex items-center gap-1 cursor-pointer ${
-                      leadMode === 'world' ? 'bg-blue-600 hover:bg-blue-500' : 'bg-red-600 hover:bg-red-500'
-                    }`}
-                  >
-                    <span>COMPARE ⇄</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onOpenArticle(leadArticle)}
-                className="rbtn flex-1 py-2.5 text-xs cursor-pointer"
+                className="rbtn min-h-11 flex-1 cursor-pointer px-4 text-[11px] sm:flex-none"
               >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>READ LEAD STORY</span>
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>READ FULL STORY</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => onToggleSave(leadArticle)}
+                aria-pressed={leadSaved}
+                className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 font-mono text-[10px] font-bold tracking-[0.06em] transition-colors cursor-pointer ${
+                  leadSaved
+                    ? 'border-amber-500/60 bg-amber-500/15 text-amber-400'
+                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink-muted)] hover:border-[var(--accent)]/50 hover:text-[var(--ink)]'
+                }`}
+              >
+                <Bookmark className={`h-3.5 w-3.5 ${leadSaved ? 'fill-amber-400' : ''}`} />
+                <span>{leadSaved ? 'SAVED' : 'SAVE'}</span>
+              </button>
+
               <a
                 href={leadArticle.link}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3 py-2.5 rounded-lg border border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--accent)]/50 text-[11px] font-mono font-bold inline-flex items-center gap-1.5 transition-colors shrink-0"
-                title={`Open original on ${leadOutlet.name}`}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-[10px] font-bold text-[var(--ink-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--ink)]"
+                title={`Open original story on ${leadOutlet.name}`}
+                aria-label={`Open original story on ${leadOutlet.name}`}
               >
+                <ExternalLink className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">SOURCE</span>
-                <ExternalLink className="w-3.5 h-3.5" />
               </a>
+
+              {hasLeadWires && (
+                <button
+                  type="button"
+                  onClick={() => onOpenPerspective(leadArticle, leadRelated, 'compare')}
+                  className="ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 font-mono text-[9px] font-bold tracking-[0.06em] text-emerald-400 transition-colors hover:bg-emerald-500/20 cursor-pointer"
+                  title={`Compare coverage across ${leadWireCount} outlets`}
+                >
+                  <Radio className="h-3.5 w-3.5" />
+                  <span>{leadWireCount} WIRES</span>
+                  <GitCommitHorizontal className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           </div>
-        </div>
-      </article>
+        </article>
 
-      {/* RIGHT (40%): Tight, Scannable "Developing Wire" Column (Next 5 Top Stories) */}
-      <aside className={`lg:col-span-5 rounded-2xl border flex flex-col overflow-hidden ${
-        isDark
-          ? 'bg-[var(--surface-solid)] border-[var(--border)] shadow-xl'
-          : 'bg-white border-slate-200 shadow-md'
-      }`}>
-        <div className={`px-4 py-3 border-b border-[var(--border)] flex items-center justify-between gap-2 ${
-          isDark ? 'bg-white/[0.02]' : 'bg-slate-50/90'
-        }`}>
-          <div className="flex items-center gap-2">
-            <span className={`w-2 h-2 rounded-full animate-pulse ${mode === 'world' ? 'bg-blue-500' : 'bg-red-500'}`} />
-            <h2 className="font-display text-base sm:text-lg tracking-wider text-[var(--ink)] leading-none">
-              DEVELOPING WIRE
-            </h2>
-          </div>
-          <span className="text-[10px] font-mono font-bold text-[var(--ink-muted)] uppercase tracking-wider">
-            TOP {developingArticles.length} NEXT
-          </span>
-        </div>
-
-        <div className="flex-1 divide-y divide-[var(--border)] flex flex-col justify-between">
-          {developingArticles.map((art, i) => {
-            const globalIdx = i + 1;
-            const outlet = getOutletBadge(art.src);
-            const rel = clusterMap.get(art.id) || EMPTY_RELATED;
-            const brokeFirst = getBrokeFirstInfo(art, rel);
-            const isSaved = savedIds.has(art.id);
-            const isRead = readIds.has(art.id) && (dashboardSettings.dimReadArticles ?? true);
-            const isNew = art.date.getTime() > lastVisitTime;
-            const isFocused = focusedIdx === globalIdx;
-            const assets = dashboardSettings.showAssetTags
-              ? detectAssetsInArticle(art.title, art.snippet, marketQuotes, art.mode || mode)
-              : [];
-
-            return (
-              <div
-                key={art.id || globalIdx}
-                data-article-idx={globalIdx}
-                onClick={() => onOpenArticle(art)}
-                className={`group/wire px-4 py-3 flex-1 flex flex-col justify-center gap-1.5 cursor-pointer transition-colors ${
-                  isFocused
-                    ? 'bg-[var(--accent)]/12 ring-1 ring-inset ring-[var(--accent)]'
-                    : isDark
-                      ? 'hover:bg-white/[0.035]'
-                      : 'hover:bg-slate-50'
-                } ${isRead && !isFocused ? 'opacity-65 hover:opacity-100' : ''}`}
-              >
-                <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono text-[var(--ink-muted)]">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className={`text-[9.5px] font-black px-1.5 py-[1px] rounded shrink-0 ${
-                      mode === 'world'
-                        ? 'bg-blue-500/15 text-blue-500 dark:text-blue-400'
-                        : 'bg-red-500/15 text-red-500 dark:text-red-400'
-                    }`}>
-                      0{globalIdx + 1}
-                    </span>
-                    <span className="shrink-0">{outlet.flag}</span>
-                    <span className="font-bold text-[var(--ink)]/90 truncate uppercase">{outlet.name}</span>
-                    <span className="opacity-45">•</span>
-                    <span className="shrink-0 inline-flex items-center gap-1">
-                      {isNew && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
-                      {formatTimeAgo(art.date)}
-                    </span>
-                  </div>
-
-                  <div
-                    className="flex items-center gap-1.5 shrink-0"
-                    onClick={(e) => e.stopPropagation()}
+        {/* Right rail: latest, brief, markets (desktop rows 1-3) */}
+        <aside className="flex min-w-0 flex-col gap-3.5 lg:col-start-2 lg:row-span-3 lg:row-start-1">
+          <section
+            aria-label="Latest wire"
+            className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-white/[0.02] px-3 py-2.5">
+              <h2 className="font-display text-xl leading-none tracking-[0.09em] text-[var(--ink)]">LATEST</h2>
+              <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[8px] font-bold tracking-[0.08em] text-emerald-400">
+                {newCount > 0 ? `${newCount} NEW` : 'LIVE WIRE'}
+              </span>
+            </div>
+            <div>
+              {latestArticles.map((article, index) => {
+                const outlet = getOutletBadge(article.src);
+                const isRead = readIds.has(article.id) && (dashboardSettings.dimReadArticles ?? true);
+                const isNew = article.date.getTime() > lastVisitTime && !readIds.has(article.id);
+                return (
+                  <button
+                    key={article.id}
+                    type="button"
+                    data-article-idx={index + FRONT_PAGE_LATEST_OFFSET}
+                    onClick={() => onOpenArticle(article)}
+                    className={`group flex min-h-[56px] w-full items-start gap-2.5 border-b border-[var(--border)] px-3 py-3 text-left transition-colors last:border-b-0 hover:bg-[var(--accent)]/[0.055] cursor-pointer ${
+                      focusedIdx === index + FRONT_PAGE_LATEST_OFFSET
+                        ? 'bg-[var(--accent)]/10 ring-1 ring-inset ring-[var(--accent)]'
+                        : ''
+                    } ${isRead ? 'opacity-65 hover:opacity-100' : ''}`}
                   >
-                    {rel.length > 0 && (
+                    <span className="w-[42px] shrink-0 pt-0.5 font-mono text-[8.5px] leading-tight text-[var(--ink-muted)]">
+                      {formatTimeAgo(article.date)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-2 block text-[12px] font-semibold leading-snug text-[var(--ink)] transition-colors group-hover:text-[var(--accent)]">
+                        {article.title}
+                      </span>
+                      <span className="mt-1 block font-mono text-[8px] uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+                        {outlet.flag} {outlet.name}
+                      </span>
+                    </span>
+                    {isNew && <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {showBrief && (
+          <section
+            aria-label="The brief"
+            className={`overflow-hidden rounded-xl border border-[var(--accent)]/25 ${
+              isWorldMode
+                ? 'bg-[linear-gradient(180deg,rgba(37,99,235,0.06),rgba(37,99,235,0))]'
+                : 'bg-[linear-gradient(180deg,rgba(220,38,38,0.06),rgba(220,38,38,0))]'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2 px-3 pb-0 pt-3">
+              <div>
+                <h2 className="font-display text-xl leading-none tracking-[0.09em] text-[var(--ink)]">THE BRIEF</h2>
+                <div className="mt-1 font-mono text-[7.5px] uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+                  60-SECOND AUDIO · {editionLabel}
+                </div>
+              </div>
+              <span className="rounded border border-amber-500/30 bg-amber-500/[0.08] px-1.5 py-0.5 font-mono text-[7.5px] font-bold tracking-[0.08em] text-amber-400">
+                AUDIO
+              </span>
+            </div>
+
+            <div className="p-3">
+              <button
+                type="button"
+                onClick={toggleBriefPlayback}
+                disabled={briefTracks.length === 0}
+                aria-pressed={briefIsPlaying}
+                className="flex min-h-11 w-full items-center gap-2.5 rounded-md border border-[var(--accent)]/35 bg-[var(--accent)]/10 px-2.5 font-mono text-[9px] font-bold tracking-[0.08em] text-[var(--ink)] transition-colors hover:bg-[var(--accent)]/20 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-white">
+                  {briefIsPlaying && !audioPlayer.isPaused ? (
+                    <Pause className="h-3 w-3 fill-current" />
+                  ) : (
+                    <Play className="h-3 w-3 fill-current" />
+                  )}
+                </span>
+                <span>
+                  {briefIsPlaying ? (audioPlayer.isPaused ? 'RESUME BRIEF' : 'PAUSE BRIEF') : 'PLAY BRIEF'}
+                </span>
+                <span aria-hidden="true" className="ml-auto flex h-3.5 items-end gap-0.5">
+                  {[5, 10, 7, 12, 6].map((height, i) => (
+                    <i
+                      key={i}
+                      className={`block w-0.5 rounded-sm bg-[var(--accent-b)] ${
+                        briefIsPlaying && !audioPlayer.isPaused ? 'animate-pulse' : 'opacity-70'
+                      }`}
+                      style={{ height: `${height}px`, animationDelay: `${i * 110}ms` }}
+                    />
+                  ))}
+                </span>
+              </button>
+
+              <ul className="mt-2.5 flex list-none flex-col gap-0.5 p-0">
+                {briefStories.slice(0, 3).map((article, index) => {
+                  const isSpeaking = briefIsPlaying && audioPlayer.activeTrack?.id === article.id;
+                  return (
+                    <li key={article.id}>
                       <button
                         type="button"
-                        onClick={() => onOpenPerspective(art, rel, 'compare')}
-                        className="px-1.5 py-0.5 rounded text-[9px] font-mono font-black bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 border border-emerald-500/35 hover:bg-emerald-500 hover:text-black transition-colors cursor-pointer"
-                        title={`Compare ${rel.length + 1} outlets covering this story`}
+                        onClick={() => onOpenArticle(article)}
+                        className={`flex min-h-10 w-full items-start gap-1.5 rounded px-1 py-1 text-left text-[10.5px] leading-relaxed transition-colors cursor-pointer ${
+                          isSpeaking
+                            ? 'text-emerald-400'
+                            : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                        }`}
                       >
-                        {rel.length + 1} WIRES
+                        <span className="font-mono text-[11px] leading-none text-[var(--accent-b)]">›</span>
+                        <span className="line-clamp-2">
+                          {index + 1}. {article.title}
+                        </span>
                       </button>
-                    )}
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <button
+                type="button"
+                onClick={onToggleFullBrief}
+                aria-expanded={showFullBrief}
+                aria-controls={showFullBrief ? 'full-brief' : undefined}
+                className="mt-1 flex min-h-10 w-full items-center justify-center gap-1 rounded border border-[var(--border)] bg-[var(--bg)] px-2 font-mono text-[8px] font-bold tracking-[0.08em] text-[var(--ink-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--ink)] cursor-pointer"
+              >
+                {showFullBrief ? 'HIDE FULL BRIEF' : 'OPEN FULL BRIEF'}
+              </button>
+            </div>
+          </section>
+          )}
+
+          <section
+            aria-label="Markets"
+            className="hidden overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] lg:block"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-white/[0.02] px-3 py-2.5">
+              <h2 className="font-display text-xl leading-none tracking-[0.09em] text-[var(--ink)]">MARKETS</h2>
+              <span
+                className={`font-mono text-[7.5px] font-bold uppercase tracking-[0.08em] ${
+                  liveQuoteCount > 0 ? 'text-emerald-400' : 'text-amber-400'
+                }`}
+              >
+                {liveQuoteCount > 0 ? `${liveQuoteCount} LIVE` : 'AWAITING FEED'}
+              </span>
+            </div>
+            <div>
+              {MARKET_ROWS.map(row => {
+                const quote = marketQuotes[row.key];
+                const live = isLiveQuote(quote);
+                const isUp = live && quote ? quote.change24h >= 0 : false;
+                return (
+                  <div
+                    key={row.key}
+                    className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2.5 font-mono last:border-b-0"
+                  >
+                    <span className="w-10 shrink-0 text-[9px] font-bold tracking-[0.04em] text-[var(--ink)]">
+                      {row.short}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[7.5px] tracking-[0.04em] text-[var(--ink-muted)]">
+                      {row.label}
+                    </span>
+                    <span className="text-[9.5px] text-[var(--ink)]">{live && quote ? quote.formatted : '—'}</span>
+                    <span
+                      className={`w-12 text-right text-[8.5px] ${
+                        live ? (isUp ? 'text-emerald-400' : 'text-rose-400') : 'text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      {live && quote
+                        ? `${isUp ? '▲' : '▼'}${Math.abs(quote.change24h).toFixed(2)}%`
+                        : '—'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </aside>
+
+        {/* More top stories (desktop only, row 2) */}
+        {isDesktop && moreArticles.length > 0 && (
+          <section className="lg:col-start-1 lg:row-start-2">
+            <div className="mb-2.5 flex items-center justify-between gap-3 border-b border-[var(--border)] pb-2">
+              <div className="flex items-center gap-2 font-mono text-[9.5px] font-bold uppercase tracking-[0.16em] text-[var(--ink)]">
+                <span className="h-px w-3.5 bg-[var(--accent-b)]" />
+                MORE TOP STORIES
+              </div>
+              <span className="font-mono text-[8.5px] uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+                NEXT IN LINE
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-3.5">
+              {moreArticles.slice(0, 3).map((article, index) => {
+                const cat = categoryFor(article);
+                const outlet = getOutletBadge(article.src);
+                const articleIdx = index + FRONT_PAGE_MORE_OFFSET;
+                return (
+                  <article
+                    key={article.id}
+                    data-article-idx={articleIdx}
+                    className={`flex flex-col overflow-hidden rounded-xl border bg-[var(--surface)] transition-colors ${
+                      focusedIdx === articleIdx
+                        ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]'
+                        : 'border-[var(--border)] hover:border-[var(--accent)]/45'
+                    }`}
+                  >
                     <button
                       type="button"
-                      onClick={() => onToggleSave(art)}
-                      className={`p-1 rounded transition-opacity cursor-pointer ${
-                        isSaved
-                          ? 'text-amber-400 opacity-100'
-                          : 'text-[var(--ink-muted)] hover:text-[var(--ink)] opacity-70 sm:opacity-0 sm:group-hover/wire:opacity-100'
-                      }`}
-                      title={isSaved ? 'Remove from Saved' : 'Save Story'}
+                      onClick={() => onOpenArticle(article)}
+                      aria-label={`Read story: ${article.title}`}
+                      className="relative block h-[118px] w-full cursor-pointer overflow-hidden"
                     >
-                      <Bookmark className={`w-3 h-3 ${isSaved ? 'fill-amber-400' : ''}`} />
+                      <CardImage article={article} mode={article.mode || mode} />
+                      <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 to-transparent" />
                     </button>
-                  </div>
-                </div>
-
-                <h3 className="font-sans font-bold text-xs sm:text-[13.5px] leading-snug text-[var(--ink)] group-hover/wire:text-[var(--accent)] transition-colors line-clamp-2">
-                  {art.title}
-                </h3>
-
-                {(assets.length > 0 || brokeFirst?.isCurrentArticle) && (
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {brokeFirst?.isCurrentArticle && (
-                      <span className="inline-flex items-center gap-0.5 text-[9px] font-mono font-black text-amber-500 dark:text-amber-400">
-                        <Zap className="w-2.5 h-2.5 fill-current" />
-                        <span>BROKE 1ST</span>
+                    <div className="flex flex-1 flex-col gap-1.5 p-3">
+                      <span className="font-mono text-[8px] font-bold uppercase tracking-[0.12em] text-[var(--accent-b)]">
+                        {cat.label}
                       </span>
-                    )}
-                    {assets.slice(0, 2).map(ast => {
-                      const isUp = (ast.change24h ?? 0) >= 0;
-                      return (
+                      <h3 className="min-h-[2.6rem] text-[13.5px] font-bold leading-snug text-[var(--ink)]">
                         <button
-                          key={ast.id}
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSetQuery(prev => prev.toLowerCase() === ast.symbol.toLowerCase() ? '' : ast.symbol);
-                          }}
-                          className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded text-[9.5px] font-mono font-bold border border-[var(--border)] bg-black/5 dark:bg-white/[0.04] hover:border-[var(--accent)]/50 text-[var(--ink)] cursor-pointer"
+                          onClick={() => onOpenArticle(article)}
+                          className="line-clamp-2 min-h-10 text-left transition-colors hover:text-[var(--accent)] cursor-pointer"
                         >
-                          <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: ast.color }} />
-                          <span>${ast.symbol}</span>
-                          {typeof ast.change24h === 'number' && (
-                            <span className={isUp ? 'text-emerald-400' : 'text-rose-400'}>
-                              {isUp ? '▲' : '▼'}{Math.abs(ast.change24h).toFixed(1)}%
-                            </span>
-                          )}
+                          {article.title}
                         </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </aside>
+                      </h3>
+                      <div className="mt-auto flex items-center justify-between gap-2 pt-1 font-mono text-[8.5px] uppercase tracking-[0.05em] text-[var(--ink-muted)]">
+                        <span className="truncate">{outlet.name}</span>
+                        <span className="shrink-0">{formatTimeAgo(article.date)}</span>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Section band (row 3 desktop, after the rail on phone) */}
+        {bandArticles.length > 0 && (
+          <section className="lg:col-start-1 lg:row-start-3">
+            <div className="mb-2.5 flex items-end justify-between gap-3 border-b border-[var(--border)] pb-1.5">
+              <h2 className="font-display text-[25px] leading-none tracking-[0.08em] text-[var(--ink)]">
+                MORE COVERAGE
+              </h2>
+              <span className="font-mono text-[8.5px] uppercase tracking-[0.12em] text-[var(--ink-muted)]">
+                {editionLabel} DESK
+              </span>
+            </div>
+            <div className="no-scrollbar flex snap-x gap-2.5 overflow-x-auto pb-1 lg:grid lg:grid-cols-3 lg:overflow-visible">
+              {bandArticles.slice(0, 3).map((article, index) => {
+                const cat = categoryFor(article);
+                const outlet = getOutletBadge(article.src);
+                const articleIdx = index + FRONT_PAGE_BAND_OFFSET;
+                return (
+                  <button
+                    key={article.id}
+                    type="button"
+                    data-article-idx={articleIdx}
+                    onClick={() => onOpenArticle(article)}
+                    className={`flex w-[218px] shrink-0 snap-start flex-col overflow-hidden rounded-lg border bg-[var(--surface)] text-left transition-colors sm:w-[248px] lg:w-auto lg:flex-row lg:items-center lg:gap-2.5 lg:p-2.5 ${
+                      focusedIdx === articleIdx
+                        ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]'
+                        : 'border-[var(--border)] hover:border-[var(--accent)]/45 hover:bg-[var(--surface-solid)]'
+                    }`}
+                  >
+                    <span className="relative block h-[92px] w-full shrink-0 overflow-hidden lg:h-[66px] lg:w-[82px] lg:rounded-md">
+                      <CardImage article={article} mode={article.mode || mode} />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col gap-1 p-2.5 lg:gap-0.5 lg:p-0">
+                      <span className="font-mono text-[8px] font-bold uppercase tracking-[0.1em] text-[var(--accent-b)]">
+                        {cat.label}
+                      </span>
+                      <span className="line-clamp-2 text-[11.5px] font-bold leading-snug text-[var(--ink)]">
+                        {article.title}
+                      </span>
+                      <span className="font-mono text-[7.5px] uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+                        {outlet.name} · {formatTimeAgo(article.date)}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+      </div>
     </section>
   );
-});
+}

@@ -167,7 +167,7 @@ export function DashboardSettingsModal({
         initial={{ opacity: 0, scale: 0.94, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.94, y: 15 }}
-        className="relative w-full max-w-lg bg-[var(--surface-solid)] border border-[var(--border)] rounded-2xl shadow-2xl overflow-hidden z-10 flex flex-col max-h-[90dvh] select-text"
+        className="tap-surface relative w-full max-w-lg bg-[var(--surface-solid)] border border-[var(--border)] rounded-2xl shadow-2xl overflow-hidden z-10 flex flex-col max-h-[90dvh] select-text"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -181,7 +181,7 @@ export function DashboardSettingsModal({
                 PERSONALIZED DASHBOARD
               </h2>
               <p className="text-[10px] sm:text-[11px] font-mono text-[var(--ink-muted)] truncate">
-                CUSTOMIZE FEED CATEGORIES, LIVE TAGGING & DISPLAY
+                CUSTOMIZE FEED CATEGORIES, ASSET TAGGING & DISPLAY
               </p>
             </div>
           </div>

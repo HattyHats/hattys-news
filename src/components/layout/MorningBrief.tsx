@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Zap,
@@ -22,7 +22,8 @@ import {
 import { Article, AppMode } from '../../types';
 import { formatTimeAgo } from '../../utils/formatters';
 import { getBrokeFirstInfo } from '../../utils/clustering';
-import { AudioTrack, TerminalAudioPlayer } from '../../hooks/useTerminalAudioPlayer';
+import { TerminalAudioPlayer } from '../../hooks/useTerminalAudioPlayer';
+import { buildBriefTracks, getBriefQueueLabel } from '../../utils/brief';
 import { DailyCallStats } from '../../utils/dailyCall';
 import { DailyStreakState } from '../../utils/dailyHabit';
 import { DailyCallCrowdData } from '../../utils/communityApi';
@@ -76,7 +77,7 @@ export function MorningBrief({
   onOpenPerspective,
   onOpenArticle,
 }: MorningBriefProps) {
-  const briefQueueLabel = `60S ${mode === 'world' ? 'GLOBAL' : 'CRYPTO'} BRIEF`;
+  const briefQueueLabel = getBriefQueueLabel(mode);
   const isPlayingBrief = audioPlayer.isActive && audioPlayer.sourceLabel === briefQueueLabel;
   const activeBriefTrackId = isPlayingBrief ? audioPlayer.activeTrack?.id : null;
   const [briefCopied, setBriefCopied] = useState(false);
@@ -92,7 +93,7 @@ export function MorningBrief({
       typeof window !== 'undefined'
         ? `${window.location.origin}${window.location.pathname}?mode=${mode}`
         : 'https://hattynews.org/';
-    const summaryText = `${header}\n\n${lines.join('\n')}\n\nLive Multi-Wire Intelligence: ${shareUrl}`;
+    const summaryText = `${header}\n\n${lines.join('\n')}\n\nMulti-Wire Intelligence: ${shareUrl}`;
 
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -110,41 +111,12 @@ export function MorningBrief({
     window.setTimeout(() => setBriefCopied(false), 2400);
   };
 
-  const buildBriefTracks = (): AudioTrack[] => {
-    const total = morningBriefStories.length;
-    return morningBriefStories.map((item, idx) => {
-      const cleanTitle = item.article.title.replace(/[\n\r]+/g, ' ').trim();
-      const sourceName = item.article.src;
-      let spokenText = '';
-      if (idx === 0) {
-        spokenText = `Welcome to Hatty's News sixty-second ${mode === 'world' ? 'world' : 'crypto'} brief. Here are today's top stories. First, ${cleanTitle}. Reported by ${sourceName}.`;
-      } else if (idx === total - 1) {
-        spokenText = `And finally... ${cleanTitle}. Covered by ${sourceName}. That concludes your sixty-second brief.`;
-      } else {
-        const transitions = [
-          `Next story... ${cleanTitle}. From ${sourceName}.`,
-          `Also developing... ${cleanTitle}. According to ${sourceName}.`,
-          `In other news... ${cleanTitle}. Reported by ${sourceName}.`,
-        ];
-        spokenText = transitions[(idx - 1) % transitions.length];
-      }
-
-      return {
-        id: item.article.id,
-        title: cleanTitle,
-        src: sourceName,
-        spokenText,
-        article: item.article,
-      };
-    });
-  };
-
   const handleTogglePlayBrief = () => {
     if (isPlayingBrief) {
       audioPlayer.togglePlayPause();
       return;
     }
-    const tracks = buildBriefTracks();
+    const tracks = buildBriefTracks(morningBriefStories.map(item => item.article), mode);
     if (tracks.length > 0) {
       audioPlayer.playQueue(tracks, 0, briefQueueLabel);
     }
@@ -233,7 +205,7 @@ export function MorningBrief({
                   <button
                     type="button"
                     onClick={onToggleCatchUp}
-                    className={`text-[10.5px] font-mono px-2 sm:px-2.5 py-1 rounded-lg border transition-all flex items-center gap-1 font-bold cursor-pointer active:scale-95 ${
+                    className={`text-[10.5px] font-mono px-2 sm:px-2.5 py-1 min-h-10 rounded-lg border transition-all flex items-center gap-1 font-bold cursor-pointer active:scale-95 ${
                       filter === 'catchup'
                         ? 'bg-emerald-500 text-black border-emerald-400 shadow-sm'
                         : 'bg-[var(--bg)] border-[var(--border)] text-[var(--ink)] hover:border-emerald-500/50'
@@ -250,7 +222,7 @@ export function MorningBrief({
                   <button
                     type="button"
                     onClick={onMarkCaughtUp}
-                    className="text-[10.5px] font-mono px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] hover:border-emerald-500/50 text-[var(--ink-muted)] hover:text-emerald-400 transition-colors flex items-center gap-1 font-bold cursor-pointer"
+                    className="text-[10.5px] font-mono px-2 py-1 min-h-10 min-w-10 rounded-lg border border-[var(--border)] bg-[var(--bg)] hover:border-emerald-500/50 text-[var(--ink-muted)] hover:text-emerald-400 transition-colors flex items-center justify-center gap-1 font-bold cursor-pointer"
                     title="Mark all dispatches as caught up and sync watermark (Shortcut: C)"
                   >
                     <CheckCircle2 className="w-3 h-3 text-emerald-400" />
@@ -262,7 +234,7 @@ export function MorningBrief({
                 <button
                   type="button"
                   onClick={handleTogglePlayBrief}
-                  className={`text-[11px] font-mono px-2.5 py-1 rounded-lg border transition-all flex items-center gap-1.5 font-bold cursor-pointer active:scale-95 ${
+                  className={`text-[11px] font-mono px-2.5 py-1 min-h-10 rounded-lg border transition-all flex items-center gap-1.5 font-bold cursor-pointer active:scale-95 ${
                     isPlayingBrief
                       ? 'bg-emerald-500 text-black border-emerald-400 shadow-sm'
                       : 'bg-[var(--bg)] border-[var(--border)] text-[var(--ink)] hover:border-emerald-500/50'
@@ -282,7 +254,7 @@ export function MorningBrief({
                     <button
                       type="button"
                       onClick={audioPlayer.cycleRate}
-                      className="px-2 py-1 rounded-lg text-[10px] font-mono font-bold text-[var(--ink)] bg-[var(--bg)] border border-[var(--border)] flex items-center gap-1 transition-colors cursor-pointer"
+                      className="px-2 py-1 min-h-10 rounded-lg text-[10px] font-mono font-bold text-[var(--ink)] bg-[var(--bg)] border border-[var(--border)] flex items-center gap-1 transition-colors cursor-pointer"
                       title="Cycle playback speed"
                     >
                       <Gauge className="w-3 h-3 text-emerald-500" />
@@ -295,7 +267,7 @@ export function MorningBrief({
                     <button
                       type="button"
                       onClick={audioPlayer.stop}
-                      className="p-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-muted)] hover:text-red-400 transition-colors cursor-pointer"
+                      className="p-1.5 min-h-10 min-w-10 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-muted)] hover:text-red-400 transition-colors cursor-pointer flex items-center justify-center"
                       title="Stop Audio Brief"
                     >
                       <Square className="w-3 h-3 fill-current" />
@@ -306,7 +278,7 @@ export function MorningBrief({
                 <button
                   type="button"
                   onClick={handleShareBrief}
-                  className={`text-[11px] font-mono px-2.5 py-1 rounded-lg border transition-all flex items-center gap-1.5 font-bold cursor-pointer active:scale-95 ${
+                  className={`text-[11px] font-mono px-2.5 py-1 min-h-10 rounded-lg border transition-all flex items-center gap-1.5 font-bold cursor-pointer active:scale-95 ${
                     briefCopied
                       ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50'
                       : 'bg-[var(--bg)] border-[var(--border)] text-[var(--ink)] hover:border-[var(--accent)]/50'
@@ -331,7 +303,7 @@ export function MorningBrief({
                 <button
                   type="button"
                   onClick={onToggleBrief}
-                  className="text-[11px] font-mono px-2.5 py-1 rounded-lg border border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+                  className="text-[11px] font-mono px-2.5 py-1 min-h-10 rounded-lg border border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
                 >
                   HIDE
                 </button>
@@ -372,7 +344,7 @@ export function MorningBrief({
                         {item.related.length > 0 && (
                           <button
                             onClick={() => onOpenPerspective(item.article, item.related)}
-                            className="shrink-0 text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors cursor-pointer flex items-center gap-0.5"
+                            className="shrink-0 text-[9px] font-mono font-bold px-1.5 py-0.5 min-h-10 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors cursor-pointer flex items-center gap-0.5"
                             title={`Compare coverage across ${item.related.length + 1} independent outlets${brokeFirst ? ` • First reported by ${brokeFirst.outlet}` : ''}`}
                           >
                             <span>+{item.related.length} wires</span>
@@ -382,7 +354,7 @@ export function MorningBrief({
                       <button
                         type="button"
                         onClick={() => onOpenArticle(item.article)}
-                        className="text-left text-xs font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors line-clamp-3 leading-snug block w-full cursor-pointer"
+                        className="text-left text-xs font-bold min-h-10 text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors line-clamp-3 leading-snug block w-full cursor-pointer"
                       >
                         {item.article.title}
                       </button>
@@ -403,7 +375,7 @@ export function MorningBrief({
                       <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => onToggleSave(item.article)}
-                          className={`p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer ${
+                          className={`p-1 min-h-10 min-w-10 flex items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer ${
                             isSaved ? 'text-amber-500 dark:text-amber-400' : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                           }`}
                           title={isSaved ? 'Remove from Saved' : 'Save for Later'}
@@ -413,7 +385,7 @@ export function MorningBrief({
                         <button
                           type="button"
                           onClick={() => onOpenArticle(item.article)}
-                          className="text-[var(--accent)] hover:underline inline-flex items-center gap-1 font-bold cursor-pointer"
+                          className="text-[var(--accent)] hover:underline inline-flex min-h-10 min-w-10 justify-center items-center gap-1 font-bold cursor-pointer"
                         >
                           <BookOpen className="w-2.5 h-2.5" />
                           <span>READ</span>
@@ -517,7 +489,7 @@ export function MorningBrief({
                       type="button"
                       disabled={!isCallAssetLive}
                       onClick={() => onSubmitDailyCall('up')}
-                      className="px-2.5 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500 text-emerald-400 hover:text-black border border-emerald-500/40 font-mono text-[10px] font-black flex items-center gap-1 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="px-2.5 py-1 min-h-10 rounded-md bg-emerald-500/15 hover:bg-emerald-500 text-emerald-400 hover:text-black border border-emerald-500/40 font-mono text-[10px] font-black flex items-center gap-1 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <TrendingUp className="w-3 h-3" />
                       <span>▲ HIGHER</span>
@@ -526,7 +498,7 @@ export function MorningBrief({
                       type="button"
                       disabled={!isCallAssetLive}
                       onClick={() => onSubmitDailyCall('down')}
-                      className="px-2.5 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500 text-rose-400 hover:text-white border border-rose-500/40 font-mono text-[10px] font-black flex items-center gap-1 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="px-2.5 py-1 min-h-10 rounded-md bg-rose-500/15 hover:bg-rose-500 text-rose-400 hover:text-white border border-rose-500/40 font-mono text-[10px] font-black flex items-center gap-1 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <TrendingDown className="w-3 h-3" />
                       <span>▼ LOWER</span>

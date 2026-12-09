@@ -141,7 +141,7 @@ export const LiveTicker = memo(function LiveTicker({
         }
       } catch {}
 
-      const cbParentUpdates: Record<string, { price: number; change: number; formatted: string }> = {};
+      const cbParentUpdates: Record<string, { price: number; change?: number; formatted: string }> = {};
       await Promise.allSettled(
         PRODUCT_IDS.map(async (id) => {
           try {
@@ -349,7 +349,7 @@ export const LiveTicker = memo(function LiveTicker({
                       ? `Big Mover (${isUp ? '+' : ''}${t.change24h.toFixed(2)}%) — hover for driving headlines or click to filter`
                       : `Hover for ${t.symbol} headlines or click to filter news`
               }
-              className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-md border text-xs font-mono shrink-0 transition-all cursor-pointer active:scale-95 ${
+              className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 min-h-10 rounded-md border text-xs font-mono shrink-0 transition-all cursor-pointer active:scale-95 ${
                 isSelected
                   ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--ink)] ring-1 ring-[var(--accent)] shadow-sm'
                   : t.flash === 'up'

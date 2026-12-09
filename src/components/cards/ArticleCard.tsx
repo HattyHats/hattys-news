@@ -191,7 +191,7 @@ export const ArticleCard = memo(function ArticleCard({
           <button
             type="button"
             onClick={() => onToggleSave(article)}
-            className={`w-7 h-7 rounded-full flex items-center justify-center transition-opacity cursor-pointer ${
+            className={`w-10 h-10 rounded-full flex items-center justify-center transition-opacity cursor-pointer ${
               isSaved
                 ? 'bg-amber-500 text-black opacity-100 shadow-lg shadow-amber-500/30'
                 : 'bg-black/80 hover:bg-black text-gray-200 hover:text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100'
@@ -203,7 +203,7 @@ export const ArticleCard = memo(function ArticleCard({
           <button
             type="button"
             onClick={() => onOpenSnapshot(article)}
-            className="w-7 h-7 rounded-full bg-black/80 hover:bg-black text-gray-200 hover:text-white flex items-center justify-center transition-opacity opacity-90 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
+            className="w-10 h-10 rounded-full bg-black/80 hover:bg-black text-gray-200 hover:text-white flex items-center justify-center transition-opacity opacity-90 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
             title="Generate Shareable Terminal Snapshot Card (P)"
           >
             <Camera className="w-3.5 h-3.5" />
@@ -211,7 +211,7 @@ export const ArticleCard = memo(function ArticleCard({
           <button
             type="button"
             onClick={() => onCopyLink(article.id, article.link)}
-            className="w-7 h-7 rounded-full bg-black/80 hover:bg-black text-gray-200 hover:text-white flex items-center justify-center transition-opacity opacity-90 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
+            className="w-10 h-10 rounded-full bg-black/80 hover:bg-black text-gray-200 hover:text-white flex items-center justify-center transition-opacity opacity-90 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
             title="Copy Article Link"
           >
             {copiedId === article.id ? <Check className="w-3.5 h-3.5 text-green-400" /> : <Share2 className="w-3.5 h-3.5" />}
@@ -308,7 +308,7 @@ export const ArticleCard = memo(function ArticleCard({
             <button
               type="button"
               onClick={() => onOpenArticle(article)}
-              className="text-left hover:underline decoration-1 underline-offset-2 cursor-pointer"
+              className="text-left min-h-10 hover:underline decoration-1 underline-offset-2 cursor-pointer"
             >
               {article.title}
             </button>
@@ -328,7 +328,7 @@ export const ArticleCard = memo(function ArticleCard({
                       e.stopPropagation();
                       onSetQuery(prev => prev.toLowerCase() === asset.symbol.toLowerCase() ? '' : asset.symbol);
                     }}
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border transition-colors cursor-pointer shrink-0 ${
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 min-h-10 rounded text-[10px] font-mono font-bold border transition-colors cursor-pointer shrink-0 ${
                       searchQuery.toLowerCase() === asset.symbol.toLowerCase()
                         ? 'bg-[var(--accent)] text-white border-[var(--accent)] shadow-sm'
                         : isDark 
@@ -441,7 +441,7 @@ export const ArticleCard = memo(function ArticleCard({
                 <button
                   type="button"
                   onClick={() => onOpenPerspective(article, relatedSources, 'timeline')}
-                  className="text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-black/15 dark:bg-white/10 hover:bg-black/25 dark:hover:bg-white/20 text-[var(--ink)] transition-all cursor-pointer flex items-center gap-0.5"
+                  className="text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 min-h-10 min-w-10 rounded bg-black/15 dark:bg-white/10 hover:bg-black/25 dark:hover:bg-white/20 text-[var(--ink)] transition-all cursor-pointer flex items-center justify-center gap-0.5"
                   title="View chronological Developing Story Timeline"
                 >
                   <GitCommitHorizontal className="w-2.5 h-2.5 text-emerald-400" />
@@ -450,7 +450,7 @@ export const ArticleCard = memo(function ArticleCard({
                 <button
                   type="button"
                   onClick={() => onOpenPerspective(article, relatedSources, 'compare')}
-                  className={`text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded transition-all cursor-pointer flex items-center gap-0.5 active:scale-95 touch-manipulation ${
+                  className={`text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 min-h-10 rounded transition-all cursor-pointer flex items-center gap-0.5 active:scale-95 touch-manipulation ${
                     cardMode === 'world'
                       ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-500/20'
                       : 'bg-red-600 hover:bg-red-500 text-white shadow-sm shadow-red-500/20'
@@ -465,14 +465,14 @@ export const ArticleCard = memo(function ArticleCard({
           )}
 
           {/* Calmer, Faster-to-Scan Card Footer: Crisp READ + TL;DR Primary Actions, Secondary Vote & Source Gently Revealed on Hover */}
-          <div className="flex items-center gap-1.5 pt-2.5 border-t border-[var(--border)]">
+          <div className="flex items-center gap-1 pt-2.5 border-t border-[var(--border)]">
             <button
               type="button"
               onClick={() => onOpenArticle(article)}
-              className="rbtn flex-1 cursor-pointer !px-2.5"
+              className="rbtn flex-1 min-w-[74px] min-h-10 cursor-pointer !px-2"
             >
               <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">READ</span>
+              <span className="whitespace-nowrap">READ</span>
             </button>
 
             {/* Feature 5: 1-Tap Inline 3-Bullet TL;DR Button */}
@@ -480,7 +480,7 @@ export const ArticleCard = memo(function ArticleCard({
               type="button"
               onClick={() => setShowInlineTldr(prev => !prev)}
               aria-expanded={showInlineTldr}
-              className={`px-2 py-2 rounded-lg border font-mono text-[10px] font-bold flex items-center gap-0.5 transition-all cursor-pointer shrink-0 ${
+              className={`px-2 py-2 min-h-10 rounded-lg border font-mono text-[10px] font-bold flex items-center gap-0.5 transition-all cursor-pointer shrink-0 ${
                 showInlineTldr
                   ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--accent)] shadow-sm'
                   : 'border-[var(--border)] bg-black/5 dark:bg-white/[0.04] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--accent)]/40'
@@ -502,20 +502,20 @@ export const ArticleCard = memo(function ArticleCard({
               <button
                 type="button"
                 onClick={() => onVotePulse(article.id, 'up')}
-                className={`px-1.5 py-1 rounded-md flex items-center gap-0.5 font-bold transition-colors cursor-pointer ${
+                className={`px-1.5 py-1 min-h-10 min-w-9 sm:min-w-0 rounded-md flex items-center justify-center gap-0.5 font-bold whitespace-nowrap transition-colors cursor-pointer ${
                   pulse.userVote === 'up'
                     ? 'bg-emerald-500/25 text-emerald-400'
                     : 'text-emerald-500/90 dark:text-emerald-400/90 hover:bg-emerald-500/15'
                 }`}
                 title={pulse.hasVotes ? `Vote ${pulse.upLabel} (${pulse.upVotes} of ${pulse.totalVotes} votes)` : `Vote ${pulse.upLabel} — no crowd votes yet`}
               >
-                <TrendingUp className="w-3 h-3" />
+                <TrendingUp className="w-3 h-3 shrink-0" />
                 <span>{pulse.hasVotes ? `${pulse.upPct}%` : '—'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => onVotePulse(article.id, 'down')}
-                className={`px-1.5 py-1 rounded-md flex items-center gap-0.5 font-bold transition-colors cursor-pointer ${
+                className={`px-1.5 py-1 min-h-10 min-w-9 sm:min-w-0 rounded-md flex items-center justify-center gap-0.5 font-bold whitespace-nowrap transition-colors cursor-pointer ${
                   pulse.userVote === 'down'
                     ? 'bg-rose-500/25 text-rose-400'
                     : 'text-rose-500/90 dark:text-rose-400/90 hover:bg-rose-500/15'
@@ -523,7 +523,7 @@ export const ArticleCard = memo(function ArticleCard({
                 title={pulse.hasVotes ? `Vote ${pulse.downLabel} (${pulse.downVotes} of ${pulse.totalVotes} votes)` : `Vote ${pulse.downLabel} — no crowd votes yet`}
               >
                 <span>{pulse.hasVotes ? `${pulse.downPct}%` : '—'}</span>
-                <TrendingDown className="w-3 h-3" />
+                <TrendingDown className="w-3 h-3 shrink-0" />
               </button>
             </div>
 
@@ -531,7 +531,7 @@ export const ArticleCard = memo(function ArticleCard({
               href={article.link}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-2 py-2 rounded-lg border border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--accent)]/40 transition-all flex items-center justify-center shrink-0 opacity-85 sm:opacity-35 sm:group-hover:opacity-100 focus-visible:opacity-100"
+              className="px-2 py-2 min-h-10 min-w-9 rounded-lg border border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--accent)]/40 transition-all flex items-center justify-center shrink-0 opacity-85 sm:opacity-35 sm:group-hover:opacity-100 focus-visible:opacity-100"
               title={`Open original article on ${outlet.name}`}
             >
               <ExternalLink className="w-3.5 h-3.5" />

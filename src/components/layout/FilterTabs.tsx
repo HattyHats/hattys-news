@@ -82,6 +82,20 @@ interface FilterTabsProps {
   onPlaySavedQueue?: () => void;
 }
 
+function ChipButton({ className = '', outerClassName = '', children, type = 'button', ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { outerClassName?: string }) {
+  return (
+    <button
+      type={type}
+      {...props}
+      className={`flex min-h-10 min-w-10 shrink-0 cursor-pointer items-center justify-center ${outerClassName}`}
+    >
+      <span className={`fp flex !min-h-8 h-8 items-center justify-center sm:!min-h-10 sm:h-10 ${className}`}>
+        {children}
+      </span>
+    </button>
+  );
+}
+
 export function FilterTabs({
   categories,
   categoryCounts,
@@ -117,6 +131,8 @@ export function FilterTabs({
     loadPinnedShortcuts(mode)
   );
   const containerRef = useRef<HTMLDivElement>(null);
+  const leftRowRef = useRef<HTMLDivElement>(null);
+  const [stripOverflow, setStripOverflow] = useState(false);
 
   useEffect(() => {
     setPinnedShortcuts(loadPinnedShortcuts(mode));
@@ -165,6 +181,28 @@ export function FilterTabs({
     setOpenMenu(null);
   }, [mode]);
 
+  // Show the right soft edge only while the row hides filters past its edge.
+  useEffect(() => {
+    const el = leftRowRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const rowRect = el.getBoundingClientRect();
+      const contentRight = Array.from(el.children).reduce((max, child) => {
+        if (child.hasAttribute('data-strip-fade')) return max;
+        return Math.max(max, child.getBoundingClientRect().right);
+      }, rowRect.left);
+      const next = contentRight - rowRect.left > el.clientWidth + 1;
+      setStripOverflow((prev) => (prev === next ? prev : next));
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    Array.from(el.children).forEach((child) => observer.observe(child));
+    return () => observer.disconnect();
+  }, [mode, activeFilter, activeRegion, pinnedShortcuts.length, openMenu, activeQuery, showBrief, signalOnly, groupDuplicates]);
+
   const activeCategoryObj =
     categories.find((c) => c.id === activeFilter) || categories[0] || { id: 'all', label: 'ALL', icon: '⚡', badgeClass: '' };
   const isTopicFiltered =
@@ -192,22 +230,33 @@ export function FilterTabs({
       ? trendingTopics.find((t) => t.term.toLowerCase() === cleanActiveQuery) || null
       : null;
 
+  const showResetPill = isTopicFiltered || isRegionFiltered || Boolean(activeTrendingObj) || activeFilter === 'catchup';
+  const wrapLeftRow = openMenu !== null || (mode === 'crypto' && showResetPill);
+
   return (
     <div
       ref={containerRef}
-      className="mb-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-2 relative z-40"
+      className={`mb-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-1 md:gap-2 relative ${openMenu ? 'z-[80]' : 'z-40'}`}
     >
       {/* Left Cluster: Sleek Topic Dropdown + (World Mode) Region Desk Dropdown + Quick Watchlist/Saved Pills */}
-      <div className="flex items-center gap-1.5 flex-wrap">
+      <div
+        ref={leftRowRef}
+        className={`flex min-w-0 items-center gap-px sm:gap-1.5 ${
+          wrapLeftRow
+            ? 'flex-wrap overflow-visible'
+            : 'flex-nowrap snap-x snap-mandatory [&>*]:snap-start overflow-x-auto no-scrollbar scroll-pr-6 md:flex-wrap md:overflow-visible'
+        }`}
+      >
         {/* 1. TOPIC / CATEGORY DROPDOWN (Crypto & World News) */}
-        <div className="sm:relative">
-          <button
+        <div className="min-w-0 max-w-full sm:relative md:order-1">
+          <ChipButton
             id="topic-filter-dropdown"
+            outerClassName="max-w-full"
             type="button"
             onClick={() => setOpenMenu((prev) => (prev === 'topic' ? null : 'topic'))}
             aria-expanded={openMenu === 'topic'}
             aria-haspopup="listbox"
-            className={`fp !py-1.5 !px-2.5 !text-[11px] flex items-center gap-1.5 cursor-pointer transition-all ${
+            className={`fp !py-1.5 !px-1 !text-[10px] sm:!px-2.5 sm:!text-[11px] flex min-w-0 max-w-full items-center gap-1.5 cursor-pointer transition-all ${
               isTopicFiltered
                 ? 'on shadow-sm'
                 : openMenu === 'topic'
@@ -216,16 +265,16 @@ export function FilterTabs({
             }`}
             title="Select News Topic / Category"
           >
-            <Layers className="w-3.5 h-3.5 opacity-75 shrink-0" />
+            <Layers className={`h-3.5 w-3.5 shrink-0 opacity-75 ${mode === 'crypto' ? 'hidden sm:block' : ''}`} />
             <span className="text-[9.5px] font-mono uppercase tracking-wider opacity-70 hidden sm:inline">
               TOPIC:
             </span>
             <span>{activeCategoryObj.icon}</span>
-            <span className="font-bold tracking-wide truncate max-w-[115px] sm:max-w-none">
+            <span className="min-w-0 max-w-full truncate font-bold tracking-wide">
               {activeCategoryObj.label}
             </span>
             <span
-              className={`text-[9.5px] font-mono px-1.5 py-0.5 rounded-full leading-none ${
+              className={`hidden text-[9.5px] font-mono px-1.5 py-0.5 rounded-full leading-none sm:inline ${
                 isTopicFiltered
                   ? 'bg-white/20 text-white'
                   : 'bg-black/10 dark:bg-white/10 text-[var(--ink-muted)]'
@@ -238,14 +287,14 @@ export function FilterTabs({
                 openMenu === 'topic' ? 'rotate-180' : ''
               }`}
             />
-          </button>
+          </ChipButton>
 
           {/* Topic Dropdown Menu Popover */}
           {openMenu === 'topic' && (
             <div
               role="listbox"
               aria-label="Topic Categories"
-              className="absolute left-0 right-0 sm:right-auto mt-1.5 w-full sm:w-60 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] shadow-2xl py-1.5 z-70 backdrop-blur-xl"
+              className="absolute left-0 right-0 sm:right-auto mt-1.5 w-full sm:w-60 filter-popover rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] shadow-2xl py-1.5 z-70 backdrop-blur-xl"
             >
               <div className="px-3 py-1 border-b border-[var(--border)]/60 flex items-center justify-between text-[9.5px] font-mono font-bold text-[var(--ink-muted)] uppercase tracking-wider">
                 <span>{mode === 'world' ? 'GLOBAL WIRE TOPICS' : 'CRYPTO WIRE TOPICS'}</span>
@@ -277,7 +326,7 @@ export function FilterTabs({
                           onSetFilter(cat.id);
                           setOpenMenu(null);
                         }}
-                        className="flex-1 text-left flex items-center gap-2 min-w-0 cursor-pointer"
+                        className="flex-1 text-left flex items-center gap-2 min-h-10 min-w-0 cursor-pointer"
                       >
                         <span className="text-sm shrink-0">{cat.icon}</span>
                         <span className="truncate">{cat.label}</span>
@@ -303,7 +352,7 @@ export function FilterTabs({
                                 e
                               )
                             }
-                            className={`p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer ${
+                            className={`p-0.5 min-h-10 min-w-10 flex items-center justify-center rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer ${
                               isPinned ? 'text-amber-400' : 'text-[var(--ink-muted)] opacity-60 hover:opacity-100'
                             }`}
                             title={isPinned ? `Unpin ${cat.label} from main bar` : `Pin ${cat.label} shortcut to main bar`}
@@ -323,14 +372,15 @@ export function FilterTabs({
 
         {/* 2. REGION DESK DROPDOWN (World News Mode Only) */}
         {mode === 'world' && onSetRegion && (
-          <div className="sm:relative">
-            <button
+          <div className="sm:relative md:order-2">
+            <ChipButton
               id="region-filter-dropdown"
               type="button"
               onClick={() => setOpenMenu((prev) => (prev === 'region' ? null : 'region'))}
               aria-expanded={openMenu === 'region'}
               aria-haspopup="listbox"
-              className={`fp !py-1.5 !px-2.5 !text-[11px] flex items-center gap-1.5 cursor-pointer transition-all ${
+              aria-label={isBlindspotActive ? 'Global Blindspot filter active. Open the region menu.' : undefined}
+              className={`fp !py-1.5 !px-1 !text-[10px] sm:!px-2.5 sm:!text-[11px] flex items-center gap-1.5 cursor-pointer transition-all ${
                 isBlindspotActive
                   ? '!bg-amber-500 !text-black !border-amber-400 font-black shadow-sm'
                   : isRegionFiltered
@@ -350,12 +400,12 @@ export function FilterTabs({
                 REGION:
               </span>
               {!isBlindspotActive && <span>{activeRegionObj.icon}</span>}
-              <span className="font-bold tracking-wide truncate max-w-[115px] sm:max-w-none">
+              <span className={`font-bold tracking-wide truncate max-w-[115px] sm:max-w-none ${isBlindspotActive ? 'hidden sm:inline' : ''}`}>
                 <span className="sm:hidden">{activeRegionObj.shortLabel}</span>
                 <span className="hidden sm:inline">{activeRegionObj.label}</span>
               </span>
               <span
-                className={`text-[9.5px] font-mono px-1.5 py-0.5 rounded-full leading-none ${
+                className={`hidden text-[9.5px] font-mono px-1.5 py-0.5 rounded-full leading-none sm:inline ${
                   isBlindspotActive
                     ? 'bg-black/20 text-black font-black'
                     : isRegionFiltered
@@ -375,18 +425,18 @@ export function FilterTabs({
                 </span>
               )}
               <ChevronDown
-                className={`w-3.5 h-3.5 transition-transform duration-150 shrink-0 ${
-                  openMenu === 'region' ? 'rotate-180' : ''
-                }`}
+                className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${
+                  isBlindspotActive ? 'hidden sm:block' : ''
+                } ${openMenu === 'region' ? 'rotate-180' : ''}`}
               />
-            </button>
+            </ChipButton>
 
             {/* Region Desk Dropdown Menu Popover */}
             {openMenu === 'region' && (
               <div
                 role="listbox"
                 aria-label="World Region Desk"
-                className="absolute left-0 right-0 sm:right-auto mt-1.5 w-full sm:w-64 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] shadow-2xl py-1.5 z-70 backdrop-blur-xl"
+                className="absolute left-0 right-0 sm:right-auto mt-1.5 w-full sm:w-64 filter-popover rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] shadow-2xl py-1.5 z-70 backdrop-blur-xl"
               >
                 <div className="px-3 py-1 border-b border-[var(--border)]/60 flex items-center justify-between text-[9.5px] font-mono font-bold text-blue-400 uppercase tracking-wider">
                   <span>🌍 GLOBAL REGION DESK</span>
@@ -429,7 +479,7 @@ export function FilterTabs({
                               onSetRegion(reg.id);
                               setOpenMenu(null);
                             }}
-                            className="flex-1 text-left min-w-0 cursor-pointer"
+                            className="flex-1 text-left min-h-10 min-w-0 cursor-pointer"
                           >
                             <div className="flex items-center gap-1.5">
                               {isBlindspot ? (
@@ -477,7 +527,7 @@ export function FilterTabs({
                                     e
                                   )
                                 }
-                                className={`p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer ${
+                                className={`min-h-10 min-w-10 flex items-center justify-center rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer ${
                                   isPinned ? 'text-amber-400' : 'text-[var(--ink-muted)] opacity-60 hover:opacity-100'
                                 }`}
                                 title={isPinned ? `Unpin ${reg.label} from main bar` : `Pin ${reg.label} shortcut to main bar`}
@@ -497,16 +547,50 @@ export function FilterTabs({
           </div>
         )}
 
-        {/* 3. TRENDING RIGHT NOW DROPDOWN (Crypto & World News) */}
+        {/* 3. MY DESK Custom Keyword & Ticker Watchlist Pill */}
+        <ChipButton
+          type="button"
+          outerClassName="md:order-4"
+          className={`fp shrink-0 cursor-pointer !py-1.5 !px-1 !text-[9.5px] sm:!px-2 sm:!text-[10.5px] ${
+            activeFilter === 'radar'
+              ? 'on'
+              : radarTermsCount > 0
+                ? 'border-cyan-500/45 text-cyan-500 dark:text-cyan-400 hover:border-cyan-400'
+                : 'border-dashed border-cyan-500/35 text-[var(--ink-muted)] hover:text-cyan-400 hover:border-cyan-400'
+          }`}
+          onClick={() => onSetFilter(activeFilter === 'radar' ? 'all' : 'radar')}
+          title={
+            radarTermsCount > 0
+              ? `My Desk: View dispatches matching your ${radarTermsCount} custom keywords & tickers`
+              : 'My Desk: Add custom keywords, topics, or tickers to build your personal intelligence desk'
+          }
+        >
+          <Star className={`h-3 w-3 ${radarTermsCount > 0 ? 'fill-amber-400 text-amber-400' : 'text-cyan-400'}`} />
+          <span>MY DESK</span>
+          <span
+            className={`hidden text-[9.5px] font-mono px-1 py-0.5 rounded-full leading-none sm:inline ${
+              activeFilter === 'radar'
+                ? 'bg-white/20 text-white'
+                : radarTermsCount > 0
+                  ? 'bg-cyan-500/15 text-cyan-500 dark:text-cyan-300'
+                  : 'bg-black/5 dark:bg-white/5 text-[var(--ink-muted)]'
+            }`}
+          >
+            {radarTermsCount > 0 ? radarMatchCount : '+'}
+          </span>
+        </ChipButton>
+
+        {/* 4. TRENDING RIGHT NOW DROPDOWN (Crypto & World News) */}
         {trendingTopics.length > 0 && onSelectTrendingTopic && (
-          <div className="sm:relative">
-            <button
+          <div className="min-w-0 max-w-full sm:relative md:order-3">
+            <ChipButton
               id="trending-filter-dropdown"
+              outerClassName="max-w-full"
               type="button"
               onClick={() => setOpenMenu((prev) => (prev === 'trending' ? null : 'trending'))}
               aria-expanded={openMenu === 'trending'}
               aria-haspopup="listbox"
-              className={`fp !py-1.5 !px-2.5 !text-[11px] flex items-center gap-1.5 cursor-pointer transition-all ${
+              className={`fp !py-1.5 !px-1 !text-[10px] sm:!px-2.5 sm:!text-[11px] flex min-w-0 max-w-full items-center gap-1.5 cursor-pointer transition-all ${
                 activeTrendingObj
                   ? '!bg-amber-500 !text-black !border-amber-400 font-black shadow-sm'
                   : openMenu === 'trending'
@@ -520,7 +604,7 @@ export function FilterTabs({
                   activeTrendingObj ? 'fill-black text-black' : 'fill-amber-400 text-amber-400'
                 }`}
               />
-              <span className="font-bold tracking-wide truncate max-w-[125px] sm:max-w-none">
+              <span className="min-w-0 max-w-full truncate font-bold tracking-wide">
                 {activeTrendingObj ? (
                   <>
                     <span className="hidden sm:inline">TRENDING: </span>
@@ -531,7 +615,7 @@ export function FilterTabs({
                 )}
               </span>
               <span
-                className={`text-[9.5px] font-mono px-1.5 py-0.5 rounded-full leading-none ${
+                className={`hidden text-[9.5px] font-mono px-1.5 py-0.5 rounded-full leading-none sm:inline ${
                   activeTrendingObj
                     ? 'bg-black/20 text-black font-black'
                     : 'bg-amber-500/15 text-amber-400'
@@ -542,16 +626,16 @@ export function FilterTabs({
               <ChevronDown
                 className={`w-3.5 h-3.5 transition-transform duration-150 shrink-0 ${
                   openMenu === 'trending' ? 'rotate-180' : ''
-                }`}
+                } ${mode === 'crypto' ? 'hidden sm:block' : ''}`}
               />
-            </button>
+            </ChipButton>
 
             {/* Trending Topics Dropdown Menu Popover */}
             {openMenu === 'trending' && (
               <div
                 role="listbox"
                 aria-label="Trending Topics Right Now"
-                className="absolute left-0 right-0 sm:right-auto mt-1.5 w-full sm:w-64 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] shadow-2xl py-1.5 z-70 backdrop-blur-xl"
+                className="absolute left-0 right-0 sm:right-auto mt-1.5 w-full sm:w-64 filter-popover rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] shadow-2xl py-1.5 z-70 backdrop-blur-xl"
               >
                 <div className="px-3 py-1 border-b border-[var(--border)]/60 flex items-center justify-between text-[9.5px] font-mono font-bold text-amber-400 uppercase tracking-wider">
                   <span className="flex items-center gap-1">
@@ -569,7 +653,7 @@ export function FilterTabs({
                           onSelectTrendingTopic(activeTrendingObj.term);
                           setOpenMenu(null);
                         }}
-                        className="w-full px-3 py-1.5 text-left font-mono text-[11px] flex items-center justify-between gap-2 text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer font-bold"
+                        className="w-full px-3 py-1.5 min-h-10 text-left font-mono text-[11px] flex items-center justify-between gap-2 text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer font-bold"
                       >
                         <span className="flex items-center gap-1.5">
                           <X className="w-3.5 h-3.5" />
@@ -602,7 +686,7 @@ export function FilterTabs({
                             onSelectTrendingTopic(topic.term);
                             setOpenMenu(null);
                           }}
-                          className="flex-1 text-left flex items-center gap-2 min-w-0 cursor-pointer"
+                          className="flex-1 text-left flex items-center gap-2 min-h-10 min-w-0 cursor-pointer"
                         >
                           <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 shrink-0">
                             0{idx + 1}
@@ -632,7 +716,7 @@ export function FilterTabs({
                                 e
                               )
                             }
-                            className={`p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer ${
+                            className={`p-0.5 min-h-10 min-w-10 flex items-center justify-center rounded hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer ${
                               isPinned ? 'text-amber-400' : 'text-[var(--ink-muted)] opacity-60 hover:opacity-100'
                             }`}
                             title={isPinned ? `Unpin ${topic.label} from main bar` : `Pin ${topic.label} shortcut to main bar`}
@@ -650,81 +734,11 @@ export function FilterTabs({
           </div>
         )}
 
-        {/* Feature 6B: 1-Tap Pinned Filter Shortcut Pills (Pin any Topic, Region, or Trending item from the dropdowns) */}
-        {pinnedShortcuts.map((shortcut) => {
-          const isShortcutActive =
-            (shortcut.type === 'topic' && activeFilter === shortcut.id) ||
-            (shortcut.type === 'region' && mode === 'world' && activeRegion === shortcut.id) ||
-            (shortcut.type === 'trending' && cleanActiveQuery === shortcut.id.toLowerCase());
-
-          return (
-            <button
-              key={shortcut.key}
-              type="button"
-              onClick={() => {
-                if (shortcut.type === 'topic') {
-                  onSetFilter(isShortcutActive ? 'all' : shortcut.id);
-                } else if (shortcut.type === 'region' && onSetRegion) {
-                  if (['saved', 'history', 'radar', 'catchup'].includes(activeFilter)) {
-                    onSetFilter('all');
-                  }
-                  onSetRegion((isShortcutActive ? 'all' : shortcut.id) as WorldRegionId);
-                } else if (shortcut.type === 'trending' && onSelectTrendingTopic) {
-                  if (['saved', 'history', 'radar', 'catchup'].includes(activeFilter)) {
-                    onSetFilter('all');
-                  }
-                  onSelectTrendingTopic(shortcut.id);
-                }
-              }}
-              className={`fp shrink-0 cursor-pointer !py-1.5 !px-2 !text-[10.5px] flex items-center gap-1 transition-all ${
-                isShortcutActive
-                  ? 'on shadow-sm'
-                  : 'border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-amber-500/40'
-              }`}
-              title={`1-Tap Pinned Shortcut: ${shortcut.label} (pin/unpin inside dropdowns)`}
-            >
-              {shortcut.icon && <span>{shortcut.icon}</span>}
-              <span>{shortcut.label}</span>
-            </button>
-          );
-        })}
-
-        {/* 4. MY DESK Custom Keyword & Ticker Watchlist Pill */}
-        <button
+        {/* 5. SAVED / Read-Later Queue & History Filter Pill */}
+        <ChipButton
           type="button"
-          className={`fp shrink-0 cursor-pointer !py-1.5 !px-2 !text-[10.5px] ${
-            activeFilter === 'radar'
-              ? 'on'
-              : radarTermsCount > 0
-                ? 'border-cyan-500/45 text-cyan-500 dark:text-cyan-400 hover:border-cyan-400'
-                : 'border-dashed border-cyan-500/35 text-[var(--ink-muted)] hover:text-cyan-400 hover:border-cyan-400'
-          }`}
-          onClick={() => onSetFilter(activeFilter === 'radar' ? 'all' : 'radar')}
-          title={
-            radarTermsCount > 0
-              ? `My Desk: View dispatches matching your ${radarTermsCount} custom keywords & tickers`
-              : 'My Desk: Add custom keywords, topics, or tickers to build your personal intelligence desk'
-          }
-        >
-          <Star className={`w-3 h-3 ${radarTermsCount > 0 ? 'fill-amber-400 text-amber-400' : 'text-cyan-400'}`} />
-          <span>MY DESK</span>
-          <span
-            className={`text-[9.5px] font-mono px-1 py-0.5 rounded-full leading-none ${
-              activeFilter === 'radar'
-                ? 'bg-white/20 text-white'
-                : radarTermsCount > 0
-                  ? 'bg-cyan-500/15 text-cyan-500 dark:text-cyan-300'
-                  : 'bg-black/5 dark:bg-white/5 text-[var(--ink-muted)]'
-            }`}
-          >
-            {radarTermsCount > 0 ? radarMatchCount : '+'}
-          </span>
-        </button>
-
-        {/* 4. SAVED / Read-Later Queue & History Filter Pill */}
-        <button
-          type="button"
-          className={`fp shrink-0 cursor-pointer !py-1.5 !px-2 !text-[10.5px] ${
+          outerClassName="md:order-5"
+          className={`fp shrink-0 cursor-pointer !py-1.5 !px-1 !text-[9.5px] sm:!px-2 sm:!text-[10.5px] ${
             activeFilter === 'saved' || activeFilter === 'history'
               ? 'on'
               : savedArticles.length > 0
@@ -745,7 +759,7 @@ export function FilterTabs({
           <Bookmark className={`w-3 h-3 ${savedArticles.length > 0 ? 'fill-amber-400 text-amber-400' : ''}`} />
           <span>SAVED</span>
           <span
-            className={`text-[9.5px] font-mono px-1 py-0.5 rounded-full leading-none ${
+            className={`hidden text-[9.5px] font-mono px-1 py-0.5 rounded-full leading-none sm:inline ${
               activeFilter === 'saved' || activeFilter === 'history'
                 ? 'bg-white/20 text-white'
                 : 'bg-black/5 dark:bg-white/5 text-[var(--ink-muted)]'
@@ -753,12 +767,56 @@ export function FilterTabs({
           >
             {savedArticles.length}
           </span>
-        </button>
+        </ChipButton>
+
+        {/* Feature 6B: 1-Tap Pinned Filter Shortcut Pills (Pin any Topic, Region, or Trending item from the dropdowns) */}
+        {pinnedShortcuts.map((shortcut) => {
+          const isShortcutActive =
+            (shortcut.type === 'topic' && activeFilter === shortcut.id) ||
+            (shortcut.type === 'region' && mode === 'world' && activeRegion === shortcut.id) ||
+            (shortcut.type === 'trending' && cleanActiveQuery === shortcut.id.toLowerCase());
+
+          return (
+            <div
+              key={shortcut.key}
+              className={`${mode === 'crypto' ? 'hidden sm:flex' : 'flex'} shrink-0 md:order-6`}
+            >
+              <ChipButton
+                type="button"
+                onClick={() => {
+                  if (shortcut.type === 'topic') {
+                    onSetFilter(isShortcutActive ? 'all' : shortcut.id);
+                  } else if (shortcut.type === 'region' && onSetRegion) {
+                    if (['saved', 'history', 'radar', 'catchup'].includes(activeFilter)) {
+                      onSetFilter('all');
+                    }
+                    onSetRegion((isShortcutActive ? 'all' : shortcut.id) as WorldRegionId);
+                  } else if (shortcut.type === 'trending' && onSelectTrendingTopic) {
+                    if (['saved', 'history', 'radar', 'catchup'].includes(activeFilter)) {
+                      onSetFilter('all');
+                    }
+                    onSelectTrendingTopic(shortcut.id);
+                  }
+                }}
+                className={`fp shrink-0 cursor-pointer !py-1.5 !px-1 !text-[9.5px] sm:!px-2 sm:!text-[10.5px] flex items-center gap-1 transition-all ${
+                  isShortcutActive
+                    ? 'on shadow-sm'
+                    : 'border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-amber-500/40'
+                }`}
+                title={`1-Tap Pinned Shortcut: ${shortcut.label} (pin/unpin inside dropdowns)`}
+              >
+                {shortcut.icon && <span>{shortcut.icon}</span>}
+                <span>{shortcut.label}</span>
+              </ChipButton>
+            </div>
+          );
+        })}
 
         {/* Quick 1-Tap Reset Chip when a Topic, Region, Trending, or Catch-Up filter is active */}
-        {(isTopicFiltered || isRegionFiltered || Boolean(activeTrendingObj) || activeFilter === 'catchup') && (
-          <button
+        {showResetPill && (
+          <ChipButton
             type="button"
+            outerClassName="md:order-7"
             onClick={() => {
               onSetFilter('all');
               if (onSetRegion) onSetRegion('all');
@@ -766,37 +824,45 @@ export function FilterTabs({
                 onSelectTrendingTopic(activeTrendingObj.term);
               }
             }}
-            className="fp shrink-0 cursor-pointer !py-1.5 !px-2 !text-[10px] border-[var(--accent)]/40 text-[var(--ink-muted)] hover:text-[var(--ink)] flex items-center gap-1"
+            className="fp shrink-0 cursor-pointer !py-1.5 !px-1 !text-[9.5px] sm:!px-2 sm:!text-[10px] border-[var(--accent)]/40 text-[var(--ink-muted)] hover:text-[var(--ink)] flex items-center gap-1"
             title="Reset Topic, Region, and Trending filters back to All"
           >
             <X className="w-3 h-3" />
             <span>RESET</span>
-          </button>
+          </ChipButton>
+        )}
+
+        {!openMenu && stripOverflow && (
+          <div
+            data-strip-fade
+            aria-hidden="true"
+            className={`pointer-events-none sticky right-0 h-8 w-6 shrink-0 self-center bg-gradient-to-l from-[var(--bg)] to-transparent md:!hidden ${isBlindspotActive ? 'block' : mode === 'crypto' ? 'block' : 'hidden min-[344px]:block'}`}
+          />
         )}
       </div>
 
       {/* Right Cluster: Streamlined Utility Controls (Signal, 60s Brief, Cards/Wire Switcher) */}
-      <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 flex-wrap">
-        <div className="flex items-center gap-1.5">
+      <div className="flex w-full shrink-0 flex-nowrap items-center justify-between gap-1 sm:justify-end sm:gap-1.5 md:w-auto md:flex-wrap">
+        <div className="flex min-w-0 flex-1 items-center gap-px overflow-x-auto no-scrollbar sm:gap-1.5 md:flex-none md:overflow-visible">
           {/* Play Saved Queue Button when Saved Tab is Active */}
           {savedArticles.length > 0 && onPlaySavedQueue && activeFilter === 'saved' && (
-            <button
+            <ChipButton
               type="button"
               onClick={onPlaySavedQueue}
-              className="fp shrink-0 !py-1.5 !px-2 !text-[10.5px] border-emerald-500/50 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500 hover:text-black flex items-center gap-1 transition-all cursor-pointer font-bold"
+              className="fp shrink-0 !py-1.5 !px-1 !text-[9.5px] sm:!px-2 sm:!text-[10.5px] border-emerald-500/50 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500 hover:text-black flex items-center gap-1 transition-all cursor-pointer font-bold"
               title="Listen to all saved dispatches hands-free in Audio Mini-Player"
             >
               <Play className="w-3 h-3 fill-current" />
               <span>PLAY SAVED</span>
-            </button>
+            </ChipButton>
           )}
 
           {/* Techmeme-Style Story Deduplication Toggle */}
           {onToggleGroupDuplicates && (
-            <button
+            <ChipButton
               type="button"
               onClick={onToggleGroupDuplicates}
-              className={`fp shrink-0 !py-1.5 !px-2 !text-[10.5px] flex items-center gap-1 transition-all cursor-pointer ${
+              className={`fp shrink-0 !py-1.5 !px-0.5 !text-[9.5px] sm:!px-2 sm:!text-[10.5px] flex items-center gap-1 transition-all cursor-pointer ${
                 groupDuplicates
                   ? mode === 'world'
                     ? 'border-blue-500/55 bg-blue-500/15 text-blue-500 dark:text-blue-400 shadow-sm'
@@ -812,18 +878,18 @@ export function FilterTabs({
               <Layers className="w-3 h-3" />
               <span>GROUPED</span>
               {groupDuplicates && hiddenDuplicateCount > 0 && (
-                <span className="text-[9.5px] font-mono px-1 py-0.5 rounded-full leading-none bg-black/15 dark:bg-white/15">
+                <span className="hidden text-[9.5px] font-mono px-1 py-0.5 rounded-full leading-none bg-black/15 dark:bg-white/15 sm:inline">
                   -{hiddenDuplicateCount}
                 </span>
               )}
-            </button>
+            </ChipButton>
           )}
 
           {/* Anti-Clickbait Signal Filter Toggle */}
-          <button
+          <ChipButton
             type="button"
             onClick={onToggleSignalOnly}
-            className={`fp shrink-0 !py-1.5 !px-2 !text-[10.5px] flex items-center gap-1 transition-all cursor-pointer ${
+            className={`fp shrink-0 !py-1.5 !px-0.5 !text-[9.5px] sm:!px-2 sm:!text-[10.5px] flex items-center gap-1 transition-all cursor-pointer ${
               signalOnly
                 ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 shadow-sm'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-emerald-500/40'
@@ -837,17 +903,18 @@ export function FilterTabs({
             <Crosshair className={`w-3 h-3 ${signalOnly ? 'text-emerald-400' : ''}`} />
             <span>SIGNAL</span>
             {signalOnly && hiddenFluffCount > 0 && (
-              <span className="text-[9.5px] font-mono px-1 py-0.5 rounded-full leading-none bg-emerald-500/20 text-emerald-300">
+              <span className="hidden text-[9.5px] font-mono px-1 py-0.5 rounded-full leading-none bg-emerald-500/20 text-emerald-300 sm:inline">
                 -{hiddenFluffCount}
               </span>
             )}
-          </button>
+          </ChipButton>
 
           {/* 60-Second Brief Toggle Pill */}
-          <button
+          <ChipButton
             type="button"
             onClick={onToggleBrief}
-            className={`fp shrink-0 !py-1.5 !px-2 !text-[10.5px] cursor-pointer ${
+            aria-pressed={showBrief}
+            className={`fp shrink-0 !py-1.5 !px-0.5 !text-[9.5px] sm:!px-2 sm:!text-[10.5px] cursor-pointer ${
               showBrief
                 ? mode === 'world'
                   ? 'border-blue-500/50 bg-blue-500/10 text-blue-400'
@@ -858,16 +925,16 @@ export function FilterTabs({
           >
             <Zap className="w-3 h-3" />
             <span>BRIEF</span>
-            {showBrief ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-          </button>
+            {showBrief ? <ChevronUp className="hidden h-3 w-3 sm:block" /> : <ChevronDown className="hidden h-3 w-3 sm:block" />}
+          </ChipButton>
         </div>
 
         {/* Compact Cards vs Wire Switcher */}
-        <div className="inline-flex items-center rounded-lg border border-[var(--border)] p-0.5 bg-black/10 dark:bg-white/5 shrink-0">
+        <div className="inline-flex shrink-0 items-center rounded-lg border border-[var(--border)] bg-black/10 p-0 dark:bg-white/5 sm:p-0.5">
           <button
             type="button"
             onClick={() => viewMode !== 'grid' && onToggleViewMode()}
-            className={`px-2 py-1 rounded text-[10px] font-mono font-bold flex items-center gap-1 transition-all cursor-pointer ${
+            className={`px-2 py-1 min-h-10 min-w-10 rounded text-[9.5px] font-mono font-bold sm:text-[10px] flex items-center justify-center gap-1 transition-all cursor-pointer ${
               viewMode === 'grid'
                 ? 'bg-[var(--accent)] text-white shadow-sm'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -880,7 +947,7 @@ export function FilterTabs({
           <button
             type="button"
             onClick={() => viewMode !== 'wire' && onToggleViewMode()}
-            className={`px-2 py-1 rounded text-[10px] font-mono font-bold flex items-center gap-1 transition-all cursor-pointer ${
+            className={`px-2 py-1 min-h-10 min-w-10 rounded text-[9.5px] font-mono font-bold sm:text-[10px] flex items-center justify-center gap-1 transition-all cursor-pointer ${
               viewMode === 'wire'
                 ? 'bg-[var(--accent)] text-white shadow-sm'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'

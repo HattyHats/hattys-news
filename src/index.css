@@ -43,7 +43,10 @@
     color: var(--ink);
     font-family: var(--font-body);
     min-height: 100vh;
-    padding-bottom: calc(98px + env(safe-area-inset-bottom, 0px));
+    /* Clears the fixed mobile tab bar + ticker; the bar is hidden at lg.
+       The measured shell height already includes the safe area; the fallback
+       matches the original 158px reservation before the shell mounts. */
+    padding-bottom: calc(var(--bottom-shell-h, calc(140px + env(safe-area-inset-bottom, 0px))) + 18px);
     background-image: 
       radial-gradient(circle at 50% 0%, rgba(220, 38, 38, 0.06) 0%, transparent 60%),
       radial-gradient(circle at 100% 50%, rgba(220, 38, 38, 0.02) 0%, transparent 40%);
@@ -55,6 +58,12 @@
     padding-top: max(env(safe-area-inset-top, 0px), 8px);
     padding-left: env(safe-area-inset-left, 0px);
     padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  @media (min-width: 1024px) {
+    body {
+      padding-bottom: calc(var(--bottom-shell-h, calc(83px + env(safe-area-inset-bottom, 0px))) + 15px);
+    }
   }
 
   html.light body {
@@ -136,6 +145,31 @@
     -webkit-overflow-scrolling: touch;
   }
 
+  /* Consolidated tools menu: bottom sheet on phones, anchored panel on desktop */
+  .tools-menu-panel {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: calc(var(--bottom-shell-h, 78px) + 8px);
+    max-height: calc(100dvh - var(--bottom-shell-h, 78px) - 24px);
+    z-index: 100;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  @media (min-width: 1024px) {
+    .tools-menu-panel {
+      position: absolute;
+      left: auto;
+      right: 16px;
+      top: 100%;
+      bottom: auto;
+      margin-top: 8px;
+      width: 288px;
+      max-height: calc(100dvh - 5rem);
+    }
+  }
+
   @keyframes fadeIn {
     from {
       opacity: 0;
@@ -193,6 +227,8 @@
   .rbtn {
     background: var(--accent);
     color: #fff;
+    min-height: 2.5rem;
+    min-width: 2.5rem;
     padding: 0.5rem 1rem;
     border-radius: 6px;
     font-size: 0.68rem;
@@ -228,6 +264,27 @@
     display: inline-flex;
     align-items: center;
     gap: 0.32rem;
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+  }
+
+  .filter-popover {
+    max-height: min(60vh, calc(100dvh - 20rem));
+    overflow-y: auto;
+  }
+
+  /* Shared tap-target contract for touch/mobile viewports on dense secondary surfaces
+     (Radar, Saved status, Wire, reader, modals, audio player), keeping desktop mouse surfaces compact. */
+  @media (max-width: 1023px), (pointer: coarse) {
+    .tap-surface button {
+      min-height: 2.5rem;
+      min-width: 2.5rem;
+    }
+
+    .tap-surface input:not([type='range']):not([type='checkbox']):not([type='radio']),
+    .tap-surface select {
+      min-height: 2.5rem;
+    }
   }
 
   .fp.on,

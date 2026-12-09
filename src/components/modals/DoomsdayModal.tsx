@@ -81,7 +81,7 @@ export function DoomsdayModal({ isOpen, onClose, isDark }: DoomsdayModalProps) {
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 15 }}
-        className="relative w-full max-w-xl max-h-[90dvh] overflow-y-auto overscroll-contain bg-[var(--surface-solid)] border border-red-500/30 rounded-2xl p-5 sm:p-7 shadow-2xl z-10 text-[var(--ink)] select-text touch-pan-y touch-scroll scrollbar-thin"
+        className="tap-surface relative w-full max-w-xl max-h-[90dvh] overflow-y-auto overscroll-contain bg-[var(--surface-solid)] border border-red-500/30 rounded-2xl p-5 sm:p-7 shadow-2xl z-10 text-[var(--ink)] select-text touch-pan-y touch-scroll scrollbar-thin"
         onClick={(e) => e.stopPropagation()}
       >
         <button 
@@ -233,7 +233,7 @@ export function DoomsdayModal({ isOpen, onClose, isDark }: DoomsdayModalProps) {
                 <div key={idx} className="flex flex-col sm:flex-row sm:items-start justify-between gap-1 sm:gap-3 py-1.5 border-b border-[var(--border)] last:border-none">
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="font-bold text-[var(--ink)] sm:w-16">{item.year}:</span>
-                    <span className={`font-bold sm:w-16 sm:text-right ${item.year === 'PRESENT' ? 'text-red-500' : 'text-[var(--accent)]'}`}>
+                    <span className={`font-bold sm:w-16 sm:text-right ${item.year === '2026' ? 'text-red-500' : 'text-[var(--accent)]'}`}>
                       {item.setting}
                     </span>
                   </div>

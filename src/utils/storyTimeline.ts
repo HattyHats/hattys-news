@@ -30,7 +30,7 @@ function formatUtcClock(date: Date): string {
   try {
     return date.toISOString().slice(11, 16) + ' UTC';
   } catch {
-    return 'LIVE UTC';
+    return 'UTC';
   }
 }
 

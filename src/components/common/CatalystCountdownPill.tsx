@@ -27,7 +27,7 @@ export const CatalystCountdownPill = memo(function CatalystCountdownPill({
         type="button"
         onClick={onOpenCatalysts}
         aria-label={`Macro and crypto reference calendar. Featured: ${catalyst.title}, ${catalyst.cadence}. Open calendar.`}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--surface-solid)] border border-[var(--border)] group-hover:border-[var(--accent)] text-xs font-mono transition-colors cursor-pointer shadow-sm touch-manipulation active:scale-95"
+        className="inline-flex items-center gap-1.5 min-h-10 px-2.5 py-1 rounded-lg bg-[var(--surface-solid)] border border-[var(--border)] group-hover:border-[var(--accent)] text-xs font-mono transition-colors cursor-pointer shadow-sm touch-manipulation active:scale-95"
       >
         <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
         <span className={`text-[10px] font-black uppercase tracking-wider ${accentText}`}>

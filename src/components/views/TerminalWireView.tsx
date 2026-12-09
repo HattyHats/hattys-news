@@ -75,12 +75,12 @@ export const TerminalWireView = memo(function TerminalWireView({
   onMuteSource,
 }: TerminalWireViewProps) {
   return (
-    <div className="w-full rounded-2xl border border-[var(--border)] overflow-hidden bg-[var(--surface-solid)] shadow-xl mb-8">
+    <div className="tap-surface w-full rounded-2xl border border-[var(--border)] overflow-hidden bg-[var(--surface-solid)] shadow-xl mb-8">
       {/* Terminal View Header Bar */}
       <div className="flex items-center justify-between px-4 py-2.5 bg-black/40 dark:bg-black/60 border-b border-[var(--border)] font-mono text-[11px] text-[var(--ink-muted)] font-bold tracking-wider uppercase">
         <div className="flex items-center gap-3">
           <span className="w-2 h-2 rounded-full bg-emerald-500" />
-          <span className="text-[var(--ink)]">TERMINAL LIVE WIRE STREAM</span>
+          <span className="text-[var(--ink)]">TERMINAL WIRE STREAM</span>
           <span className="opacity-60 hidden sm:inline">• HIGH-FREQUENCY DISPATCH FEED</span>
         </div>
         <div className="flex items-center gap-4 text-[10px]">
@@ -155,7 +155,7 @@ export const TerminalWireView = memo(function TerminalWireView({
                         )}
 
                         {(onTogglePinSource || onMuteSource) && (
-                          <span className="inline-flex items-center gap-0.5 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                          <span className="hidden sm:inline-flex items-center gap-0.5 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                             {onTogglePinSource && (
                               <button
                                 type="button"
@@ -230,7 +230,7 @@ export const TerminalWireView = memo(function TerminalWireView({
                   </div>
 
                   {/* Right Pulse, Consensus & Quick Actions Block */}
-                  <div className="shrink-0 flex items-center justify-between md:justify-end gap-1.5 pt-1 md:pt-0 border-t md:border-t-0 border-[var(--border)]/50 flex-wrap">
+                  <div className="shrink-0 flex items-center justify-between md:justify-end gap-1.5 pt-1 md:pt-0 border-t md:border-t-0 border-[var(--border)]/50 flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap md:overflow-visible">
                     {/* Community Pulse Quick Vote */}
                     <div className="inline-flex items-center rounded-md border border-[var(--border)] bg-black/10 dark:bg-white/5 p-0.5 text-[10px] font-mono">
                       <button
@@ -338,7 +338,7 @@ export const TerminalWireView = memo(function TerminalWireView({
                       href={art.link}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)] transition-colors"
+                      className="inline-flex items-center justify-center min-h-10 min-w-10 p-1.5 rounded-lg border border-[var(--border)] text-[var(--ink-muted)] hover:text-[var(--ink)] transition-colors"
                       title={`Open original source on ${outlet.name}`}
                     >
                       <ExternalLink className="w-3.5 h-3.5" />

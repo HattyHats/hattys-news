@@ -54,7 +54,7 @@ export function PwaInstallModal({
           initial={{ opacity: 0, scale: 0.9, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: 20 }}
-          className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain touch-scroll bg-[var(--surface-solid)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 shadow-2xl z-10 text-[var(--ink)] select-text touch-pan-y scrollbar-thin"
+          className="tap-surface relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain touch-scroll bg-[var(--surface-solid)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 shadow-2xl z-10 text-[var(--ink)] select-text touch-pan-y scrollbar-thin"
           onClick={(e) => e.stopPropagation()}
         >
           <button 

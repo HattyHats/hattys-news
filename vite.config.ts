@@ -215,7 +215,15 @@ function apiNewsPlugin() {
           const artMatch = sanitized.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
           const scope = (artMatch && artMatch[1].length > 300 ? artMatch[1] : sanitized);
           const pMatches = Array.from(scope.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi))
-            .map(m => m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+            .map(m =>
+              m[1]
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/\s*,\s*external\b/gi, '')
+                .replace(/\s+\./g, '.')
+                .replace(/\s+,/g, ',')
+                .replace(/\s+/g, ' ')
+                .trim()
+            )
             .filter(t => t.length >= 45)
             .slice(0, 16);
           const fullText = pMatches.join('\n\n');
@@ -276,7 +284,7 @@ export default defineConfig(() => {
         manifest: {
           name: "Hatty's News — Global & Crypto Terminal",
           short_name: "Hatty's News",
-          description: "Real-time Crypto Intelligence & Verified World News Terminal.",
+          description: "Crypto & Global News Terminal with streaming crypto quotes and delayed market data.",
           theme_color: '#030303',
           background_color: '#030303',
           display: 'standalone',

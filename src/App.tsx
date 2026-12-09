@@ -124,7 +124,14 @@ function pickFeedThumbnail(item: any): string {
 import { Header } from './components/layout/Header';
 import { MorningBrief } from './components/layout/MorningBrief';
 import { FilterTabs } from './components/layout/FilterTabs';
-import { FrontPageHero } from './components/layout/FrontPageHero';
+import { MobileTabBar } from './components/layout/MobileTabBar';
+import {
+  FrontPageHero,
+  FRONT_PAGE_STORY_COUNT,
+  FRONT_PAGE_LATEST_OFFSET,
+  FRONT_PAGE_MORE_OFFSET,
+  FRONT_PAGE_BAND_OFFSET,
+} from './components/layout/FrontPageHero';
 import { ArticleCard } from './components/cards/ArticleCard';
 import { SponsoredCard } from './components/cards/SponsoredCard';
 import { AffizyAdUnit } from './components/ads/AffizyAdUnit';
@@ -237,10 +244,13 @@ export default function App() {
   const [showNotificationModal, setShowNotificationModal] = useState(false);
   const [showDashboardModal, setShowDashboardModal] = useState(false);
   const [showInstallModal, setShowInstallModal] = useState(false);
+  const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [toolsMenuOrigin, setToolsMenuOrigin] = useState<'header' | 'tools' | null>(null);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [refreshToast, setRefreshToast] = useState<{ message: string; active: boolean } | null>(null);
   const fetchSeqRef = useRef(0);
+  const bottomShellRef = useRef<HTMLDivElement | null>(null);
 
   // Perspective Comparator & Story Timeline Modal State
   const [perspectiveModalOpen, setPerspectiveModalOpen] = useState(false);
@@ -464,6 +474,15 @@ export default function App() {
     }
   });
 
+  // The compact front-page brief is the default. The full 60-second brief
+  // (streak, catch-up, daily call) opens on demand so it is not duplicated.
+  const [showFullBrief, setShowFullBrief] = useState(false);
+
+  useEffect(() => {
+    if (!showFullBrief) return;
+    document.getElementById('full-brief')?.scrollIntoView({ behavior: 'auto', block: 'start' });
+  }, [showFullBrief]);
+
   const toggleBrief = () => {
     setShowBrief(prev => {
       const next = !prev;
@@ -472,7 +491,18 @@ export default function App() {
       } catch {}
       return next;
     });
+    setShowFullBrief(false);
   };
+
+  // Saved and My Desk/Radar are fresh top-level views: clear search and region so
+  // the tab shows the full queue instead of an empty filtered slice.
+  const handleSetFilter = useCallback((nextFilter: string) => {
+    if (nextFilter === 'saved' || nextFilter === 'radar') {
+      setQuery('');
+      setActiveRegion('all');
+    }
+    setFilter(nextFilter);
+  }, []);
 
   // Saved / Read-Later Queue (persisted in localStorage)
   const [savedArticles, setSavedArticles] = useState<Article[]>(() => {
@@ -892,6 +922,36 @@ export default function App() {
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
+
+  // Publish the live fixed-bottom height (mobile tab bar + market ticker) so the
+  // audio player, toast and back-to-top button never overlap it.
+  useEffect(() => {
+    const el = bottomShellRef.current;
+    if (!el) return;
+    const publishHeight = () => {
+      document.documentElement.style.setProperty(
+        '--bottom-shell-h',
+        `${Math.round(el.getBoundingClientRect().height)}px`
+      );
+    };
+    publishHeight();
+    // Async market widgets (LiveCoinWatch) change the shell height after mount;
+    // the timer is a fallback for browsers/tabs where ResizeObserver is delayed.
+    const fallbackTimer = window.setTimeout(publishHeight, 1500);
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        window.clearTimeout(fallbackTimer);
+        document.documentElement.style.removeProperty('--bottom-shell-h');
+      };
+    }
+    const observer = new ResizeObserver(publishHeight);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(fallbackTimer);
+      document.documentElement.style.removeProperty('--bottom-shell-h');
+    };
+  }, [mode]);
 
   // Map raw RSS items for a feed into normalized Article objects (with Dual-Signal World Regions & Strict Crypto Gate)
   const mapRawItemsToArticles = useCallback((items: any[], feed: FeedConfig, targetMode: AppMode): Article[] => {
@@ -1738,7 +1798,7 @@ export default function App() {
       }
 
       // World News Regional Desk & Global Blindspot filter
-      if (mode === 'world' && activeRegion !== 'all' && filter !== 'saved' && filter !== 'history') {
+      if (mode === 'world' && activeRegion !== 'all' && filter !== 'saved' && filter !== 'history' && filter !== 'radar') {
         if (activeRegion === 'blindspot') {
           const related = articleClusters.get(a.id) || EMPTY_RELATED;
           if (!isGlobalBlindspot(a, related)) return false;
@@ -1831,6 +1891,16 @@ export default function App() {
   const visibleArticles = useMemo(() => {
     return filtered.slice(0, displayLimit);
   }, [filtered, displayLimit]);
+
+  // The newspaper front page owns the unfiltered grid view. It needs enough
+  // stories to fill the lead, latest rail, more cards and section band.
+  const showFrontPageHero =
+    !(loading && articles.length === 0) &&
+    viewMode === 'grid' &&
+    filter === 'all' &&
+    activeRegion === 'all' &&
+    !query &&
+    visibleArticles.length >= FRONT_PAGE_STORY_COUNT;
 
   // Feature 9: Sync real cross-user Community Pulse tallies for visible articles
   const visiblePulseKey = useMemo(
@@ -2154,6 +2224,36 @@ export default function App() {
     };
   }, []);
 
+  const morningBriefPanel = (
+    <MorningBrief
+      showBrief={showBrief}
+      morningBriefStories={morningBriefStories}
+      mode={mode}
+      isDark={isDark}
+      filter={filter}
+      query={query}
+      savedIds={savedIds}
+      audioPlayer={audioPlayer}
+      dailyCallStats={dailyCallStats}
+      dailyCallCrowd={dailyCallCrowd}
+      dailyStreak={dailyStreak}
+      catchUpDigest={catchUpDigest}
+      newArticlesCount={newArticlesCount}
+      callAssetQuote={marketQuotes[mode === 'world' ? 'SPY' : 'BTC']}
+      isCallAssetLive={liveSyncedSymbols.has(mode === 'world' ? 'SPY' : 'BTC')}
+      onSubmitDailyCall={handleSubmitDailyCall}
+      onToggleCatchUp={() => {
+        setCatchUpDismissed(false);
+        setFilter(prev => (prev === 'catchup' ? 'all' : 'catchup'));
+      }}
+      onMarkCaughtUp={handleMarkCaughtUp}
+      onToggleBrief={toggleBrief}
+      onToggleSave={toggleSaveArticle}
+      onOpenPerspective={handleOpenPerspective}
+      onOpenArticle={handleOpenReader}
+    />
+  );
+
   return (
     <div className="min-h-screen text-[var(--ink)]">
       {/* Sentiment & Threat Modals (Lazy-Loaded On Demand) */}
@@ -2224,82 +2324,91 @@ export default function App() {
           />
         )}
 
-        {/* Feature 5: Terminal Snapshot Share Card Generator Modal */}
-        {Boolean(snapshotArticle) && (
-          <ShareSnapshotModal
-            isOpen={Boolean(snapshotArticle)}
-            article={snapshotArticle}
-            mode={mode}
-            marketQuotes={marketQuotes}
-            userVote={snapshotArticle ? pulseVotes[snapshotArticle.id] || null : null}
-            relatedCount={
-              snapshotArticle
-                ? ((effectiveClusters.get(snapshotArticle.id) || articleClusters.get(snapshotArticle.id))?.length || 0)
-                : 0
-            }
-            onClose={() => setSnapshotArticle(null)}
-          />
-        )}
+        {/* Feature 5: Terminal Snapshot Share Card Generator Modal (isolated Suspense so opening from Reader Drawer never suspends/re-animates the drawer) */}
+        <Suspense fallback={null}>
+          {Boolean(snapshotArticle) && (
+            <ShareSnapshotModal
+              isOpen={Boolean(snapshotArticle)}
+              article={snapshotArticle}
+              mode={mode}
+              marketQuotes={marketQuotes}
+              userVote={snapshotArticle ? pulseVotes[snapshotArticle.id] || null : null}
+              liveCrowd={snapshotArticle ? livePulseCounts[snapshotArticle.id] || null : null}
+              relatedCount={
+                snapshotArticle
+                  ? ((effectiveClusters.get(snapshotArticle.id) || articleClusters.get(snapshotArticle.id))?.length || 0)
+                  : 0
+              }
+              onClose={() => setSnapshotArticle(null)}
+            />
+          )}
+        </Suspense>
 
         {/* Feature 6: Keyboard Shortcuts Cheat Sheet Modal */}
-        {showShortcutsModal && (
-          <KeyboardShortcutsModal
-            isOpen={showShortcutsModal}
-            mode={mode}
-            onClose={() => setShowShortcutsModal(false)}
-          />
-        )}
+        <Suspense fallback={null}>
+          {showShortcutsModal && (
+            <KeyboardShortcutsModal
+              isOpen={showShortcutsModal}
+              mode={mode}
+              onClose={() => setShowShortcutsModal(false)}
+            />
+          )}
+        </Suspense>
 
-        {/* In-App Slide-Over Terminal Reader Drawer */}
-        {(hasOpenedReader || Boolean(readerArticle)) && (
-          <ArticleReaderDrawer
-            article={readerArticle}
-            relatedArticles={readerRelated}
-            allModeArticles={currentModeArticles}
-            mode={mode}
-            isDark={isDark}
-            isSaved={readerArticle ? savedIds.has(readerArticle.id) : false}
-            copiedId={copiedId}
-            marketQuotes={marketQuotes}
-            articleIndex={readerIndex}
-            totalCount={filtered.length}
-            userVote={readerArticle ? pulseVotes[readerArticle.id] || null : null}
-            liveCrowd={readerArticle ? livePulseCounts[readerArticle.id] || null : null}
-            hasTopOverlay={Boolean(snapshotArticle) || perspectiveModalOpen || showShortcutsModal}
-            audioPlayer={audioPlayer}
-            onVotePulse={handleVotePulse}
-            onOpenSnapshot={handleOpenSnapshot}
-            onClose={handleCloseReader}
-            onPrevArticle={handlePrevReader}
-            onNextArticle={handleNextReader}
-            onSelectArticle={handleOpenReader}
-            onToggleSave={toggleSaveArticle}
-            onCopyLink={handleCopyLink}
-            onOpenPerspective={handleOpenPerspective}
-            onFilterBySymbol={setQuery}
-          />
-        )}
+        {/* In-App Slide-Over Terminal Reader Drawer (own Suspense boundary) */}
+        <Suspense fallback={null}>
+          {(hasOpenedReader || Boolean(readerArticle)) && (
+            <ArticleReaderDrawer
+              article={readerArticle}
+              relatedArticles={readerRelated}
+              allModeArticles={currentModeArticles}
+              mode={mode}
+              isDark={isDark}
+              isSaved={readerArticle ? savedIds.has(readerArticle.id) : false}
+              copiedId={copiedId}
+              marketQuotes={marketQuotes}
+              articleIndex={readerIndex}
+              totalCount={filtered.length}
+              userVote={readerArticle ? pulseVotes[readerArticle.id] || null : null}
+              liveCrowd={readerArticle ? livePulseCounts[readerArticle.id] || null : null}
+              hasTopOverlay={Boolean(snapshotArticle) || perspectiveModalOpen || showShortcutsModal}
+              audioPlayer={audioPlayer}
+              onVotePulse={handleVotePulse}
+              onOpenSnapshot={handleOpenSnapshot}
+              onClose={handleCloseReader}
+              onPrevArticle={handlePrevReader}
+              onNextArticle={handleNextReader}
+              onSelectArticle={handleOpenReader}
+              onToggleSave={toggleSaveArticle}
+              onCopyLink={handleCopyLink}
+              onOpenPerspective={handleOpenPerspective}
+              onFilterBySymbol={setQuery}
+            />
+          )}
+        </Suspense>
 
-        {/* Perspective Comparator & Developing Story Timeline Modal */}
-        {perspectiveModalOpen && (
-          <PerspectiveModal
-            isOpen={perspectiveModalOpen}
-            onClose={() => setPerspectiveModalOpen(false)}
-            primaryArticle={perspectivePrimary}
-            relatedArticles={perspectiveRelated}
-            allModeArticles={currentModeArticles}
-            initialTab={perspectiveInitialTab}
-            onSelectArticle={handleOpenReader}
-            mode={mode}
-            isDark={isDark}
-          />
-        )}
+        {/* Perspective Comparator & Developing Story Timeline Modal (own Suspense boundary) */}
+        <Suspense fallback={null}>
+          {perspectiveModalOpen && (
+            <PerspectiveModal
+              isOpen={perspectiveModalOpen}
+              onClose={() => setPerspectiveModalOpen(false)}
+              primaryArticle={perspectivePrimary}
+              relatedArticles={perspectiveRelated}
+              allModeArticles={currentModeArticles}
+              initialTab={perspectiveInitialTab}
+              onSelectArticle={handleOpenReader}
+              mode={mode}
+              isDark={isDark}
+            />
+          )}
+        </Suspense>
       </Suspense>
 
       {/* Unified Sticky Header & Live Ticker Bar */}
       <div 
         id="sticky-top-bar" 
-        className="sticky top-0 z-80 bg-[var(--surface-solid)] border-b border-[var(--border)] shadow-md"
+        className={`sticky top-0 ${showToolsMenu ? 'z-[110]' : 'z-80'} bg-[var(--surface-solid)] border-b border-[var(--border)] shadow-md`}
       >
         <Header
           mode={mode}
@@ -2310,7 +2419,7 @@ export default function App() {
           notificationsEnabled={notificationsEnabled}
           fearGreed={fearGreed}
           onSetQuery={setQuery}
-          onSetFilter={setFilter}
+          onSetFilter={handleSetFilter}
           onResetRegion={() => setActiveRegion('all')}
           onModeSwitch={handleModeSwitch}
           onToggleDark={() => setIsDark(!isDark)}
@@ -2321,6 +2430,11 @@ export default function App() {
           onOpenCatalysts={() => setShowCatalysts(true)}
           onOpenDashboard={() => setShowDashboardModal(true)}
           onOpenNotifications={() => setShowNotificationModal(true)}
+          menuOpen={showToolsMenu}
+          onMenuOpenChange={(open) => {
+            setShowToolsMenu(open);
+            if (open) setToolsMenuOrigin('header');
+          }}
         />
 
         {/* Dedicated Top Ticker Strip (Stays Stuck with Header on Scroll — Clickable Pills Filter Feed!) */}
@@ -2383,7 +2497,7 @@ export default function App() {
           hiddenDuplicateCount={hiddenDuplicateCount}
           mode={mode}
           viewMode={viewMode}
-          onSetFilter={setFilter}
+          onSetFilter={handleSetFilter}
           onSetRegion={setActiveRegion}
           onSelectTrendingTopic={handleTickerSelectSymbol}
           onToggleBrief={toggleBrief}
@@ -2493,7 +2607,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setFilter(prev => (prev === 'catchup' ? 'all' : 'catchup'))}
-                      className={`px-3 py-1 rounded-lg font-mono text-[11px] font-black flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                      className={`px-3 py-1 min-h-10 rounded-lg font-mono text-[11px] font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
                         filter === 'catchup'
                           ? 'bg-emerald-500 text-black shadow-sm'
                           : 'bg-[var(--surface-solid)] border border-[var(--border)] hover:border-emerald-400 text-[var(--ink)]'
@@ -2510,7 +2624,7 @@ export default function App() {
                         handleMarkCaughtUp();
                         setCatchUpDismissed(true);
                       }}
-                      className="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] hover:border-emerald-500/50 text-[var(--ink-muted)] hover:text-emerald-400 font-mono text-[10.5px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                      className="px-2.5 py-1 min-h-10 min-w-10 rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] hover:border-emerald-500/50 text-[var(--ink-muted)] hover:text-emerald-400 font-mono text-[10.5px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
                       title="Mark all as caught up and sync watermark"
                     >
                       <CheckCircle2 className="w-3 h-3 text-emerald-400" />
@@ -2524,7 +2638,7 @@ export default function App() {
                         setCatchUpDismissed(true);
                       }}
                       aria-label="Dismiss Catch Me Up banner"
-                      className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                      className="p-1 min-h-10 min-w-10 rounded-lg flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer"
                       title="Dismiss banner"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -2545,7 +2659,7 @@ export default function App() {
               transition={{ duration: 0.2 }}
               className="overflow-hidden"
             >
-              <div className="rounded-2xl border border-cyan-500/35 bg-[var(--surface-solid)] p-3.5 sm:p-4 space-y-3 shadow-md overflow-hidden max-w-full">
+              <div className="tap-surface rounded-2xl border border-cyan-500/35 bg-[var(--surface-solid)] p-3.5 sm:p-4 space-y-3 shadow-md overflow-hidden max-w-full">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap min-w-0">
                     <Star className="w-4 h-4 fill-amber-400 text-amber-400 shrink-0" />
@@ -2617,12 +2731,12 @@ export default function App() {
                     {radarTerms.map(term => (
                       <span
                         key={term}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 font-mono text-[11px] font-bold"
+                        className="inline-flex items-center gap-0.5 pl-2.5 pr-0.5 py-0 sm:py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 font-mono text-[11px] font-bold"
                       >
                         <button
                           type="button"
                           onClick={() => handleTickerSelectSymbol(term)}
-                          className="hover:underline cursor-pointer"
+                          className="inline-flex items-center hover:underline cursor-pointer"
                           title={`Narrow Radar feed strictly to ${term}`}
                         >
                           {term.toUpperCase()} ({radarPerTermCounts[term] ?? 0})
@@ -2631,7 +2745,7 @@ export default function App() {
                           type="button"
                           onClick={() => handleRemoveRadarTerm(term)}
                           aria-label={`Remove ${term} from My Radar`}
-                          className="text-cyan-200/70 hover:text-rose-400 cursor-pointer"
+                          className="inline-flex items-center justify-center rounded-md text-cyan-200/70 hover:text-rose-400 hover:bg-white/5 cursor-pointer sm:p-1"
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -2663,34 +2777,8 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* 60-Second Morning Brief (Unified header with Daily Streak, Catch Me Up, Mark Caught Up & Live Daily Call Crowd Score) */}
-        <MorningBrief
-          showBrief={showBrief}
-          morningBriefStories={morningBriefStories}
-          mode={mode}
-          isDark={isDark}
-          filter={filter}
-          query={query}
-          savedIds={savedIds}
-          audioPlayer={audioPlayer}
-          dailyCallStats={dailyCallStats}
-          dailyCallCrowd={dailyCallCrowd}
-          dailyStreak={dailyStreak}
-          catchUpDigest={catchUpDigest}
-          newArticlesCount={newArticlesCount}
-          callAssetQuote={marketQuotes[mode === 'world' ? 'SPY' : 'BTC']}
-          isCallAssetLive={liveSyncedSymbols.has(mode === 'world' ? 'SPY' : 'BTC')}
-          onSubmitDailyCall={handleSubmitDailyCall}
-          onToggleCatchUp={() => {
-            setCatchUpDismissed(false);
-            setFilter(prev => (prev === 'catchup' ? 'all' : 'catchup'));
-          }}
-          onMarkCaughtUp={handleMarkCaughtUp}
-          onToggleBrief={toggleBrief}
-          onToggleSave={toggleSaveArticle}
-          onOpenPerspective={handleOpenPerspective}
-          onOpenArticle={handleOpenReader}
-        />
+        {/* 60-Second Morning Brief (moves below the newspaper front page on the default view) */}
+        {!showFrontPageHero && morningBriefPanel}
 
         {/* Quiet, Clean Status Utility Bar (Deduplicates Streak & Caught Up when already shown inside open 60s Brief) */}
         {(() => {
@@ -2701,11 +2789,12 @@ export default function App() {
             filter !== 'history' &&
             filter !== 'radar' &&
             filter !== 'catchup' &&
-            !query;
+            !query &&
+            (!showFrontPageHero || showFullBrief);
 
           return (
             <div className="flex items-center justify-between text-xs font-mono text-[var(--ink-muted)] mb-3 px-1 flex-wrap gap-2">
-              <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="tap-surface flex items-center gap-2.5 flex-wrap">
                 <span>
                   <strong className="text-[var(--ink)]">{filtered.length}</strong>{' '}
                   {filter === 'saved'
@@ -2758,7 +2847,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setFilter(filter === 'new' ? 'all' : 'new')}
-                          className={`font-bold transition-colors cursor-pointer ${
+                          className={`font-bold h-10 inline-flex items-center transition-colors cursor-pointer ${
                             filter === 'new'
                               ? 'text-emerald-400 underline'
                               : 'text-emerald-500 dark:text-emerald-400 hover:underline'
@@ -2770,7 +2859,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={handleMarkCaughtUp}
-                          className="px-1.5 py-0.5 rounded border border-[var(--border)] hover:border-emerald-500/50 hover:text-emerald-400 text-[10px] font-bold transition-colors flex items-center gap-1 cursor-pointer"
+                          className="px-1.5 py-0.5 min-h-10 min-w-10 rounded border border-[var(--border)] hover:border-emerald-500/50 hover:text-emerald-400 text-[10px] font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer"
                           title="Mark all dispatches as Caught Up (Shortcut: C)"
                         >
                           <CheckCircle2 className="w-3 h-3" />
@@ -2935,7 +3024,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handlePlaySavedQueue}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500 text-emerald-400 hover:text-black text-[10px] font-mono font-bold transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-0.5 min-h-10 rounded border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500 text-emerald-400 hover:text-black text-[10px] font-mono font-bold transition-colors cursor-pointer"
                 title="Play saved dispatches in Persistent Audio Mini-Player"
               >
                 <Play className="w-2.5 h-2.5 fill-current" />
@@ -2958,40 +3047,48 @@ export default function App() {
           );
         })()}
 
-        {/* Feature 2: True "Front Page" Newspaper Lead Showcase (60% Lead Hero + 40% Developing Wire) above Affizy Billboard */}
+        {/* Feature 2: Newspaper front page (lead, latest rail, brief, more stories and section band) */}
         {(() => {
-          const showFrontPageHero =
-            !(loading && articles.length === 0) &&
-            viewMode === 'grid' &&
-            filter === 'all' &&
-            activeRegion === 'all' &&
-            !query &&
-            visibleArticles.length >= 6;
-
           return (
             <>
               {showFrontPageHero && (
-                <FrontPageHero
-                  leadArticle={visibleArticles[0]}
-                  developingArticles={visibleArticles.slice(1, 6)}
-                  mode={mode}
-                  isDark={isDark}
-                  savedIds={savedIds}
-                  readIds={readIds}
-                  lastVisitTime={lastVisitTime}
-                  copiedId={copiedId}
-                  focusedIdx={focusedIdx}
-                  dashboardSettings={dashboardSettings}
-                  marketQuotes={marketQuotes}
-                  clusterMap={effectiveClusters}
-                  searchQuery={query}
-                  onOpenArticle={handleOpenReader}
-                  onToggleSave={toggleSaveArticle}
-                  onCopyLink={handleCopyLink}
-                  onOpenSnapshot={handleOpenSnapshot}
-                  onOpenPerspective={handleOpenPerspective}
-                  onSetQuery={setQuery}
-                />
+                <>
+                  <FrontPageHero
+                    leadArticle={visibleArticles[0]}
+                    latestArticles={visibleArticles.slice(
+                      FRONT_PAGE_LATEST_OFFSET,
+                      isDesktop ? FRONT_PAGE_MORE_OFFSET : FRONT_PAGE_BAND_OFFSET
+                    )}
+                    moreArticles={visibleArticles.slice(FRONT_PAGE_MORE_OFFSET, FRONT_PAGE_BAND_OFFSET)}
+                    bandArticles={visibleArticles.slice(FRONT_PAGE_BAND_OFFSET, FRONT_PAGE_STORY_COUNT)}
+                    briefStories={morningBriefStories.map(item => item.article)}
+                    showBrief={showBrief}
+                    showFullBrief={showFullBrief}
+                    onToggleFullBrief={() => setShowFullBrief(prev => !prev)}
+                    mode={mode}
+                    isDesktop={isDesktop}
+                    savedIds={savedIds}
+                    readIds={readIds}
+                    lastVisitTime={lastVisitTime}
+                    copiedId={copiedId}
+                    focusedIdx={focusedIdx}
+                    dashboardSettings={dashboardSettings}
+                    marketQuotes={marketQuotes}
+                    clusterMap={effectiveClusters}
+                    searchQuery={query}
+                    audioPlayer={audioPlayer}
+                    onOpenArticle={handleOpenReader}
+                    onToggleSave={toggleSaveArticle}
+                    onCopyLink={handleCopyLink}
+                    onOpenPerspective={handleOpenPerspective}
+                    onSetQuery={setQuery}
+                  />
+                  {showBrief && showFullBrief && (
+                    <div id="full-brief" className="mb-5 mt-1 scroll-mt-24">
+                      {morningBriefPanel}
+                    </div>
+                  )}
+                </>
               )}
 
               {/* Top Sponsored Ad Unit (Affizy Responsive: Desktop = 970x250 Billboard [Zone 1021], Mobile/Tablet = 480x320 [Zone 1007]) */}
@@ -3021,20 +3118,30 @@ export default function App() {
                   <ShieldAlert className="w-12 h-12 text-[var(--accent)] mx-auto mb-3 opacity-80" />
                   <h2 className="font-display text-[var(--accent)] text-3xl">
                     {filter === 'saved'
-                      ? 'NO SAVED STORIES YET'
+                      ? modeSavedArticles.length === 0
+                        ? 'NO SAVED STORIES YET'
+                        : 'NO SAVED STORIES MATCH'
                       : filter === 'history'
-                        ? 'NO RECENTLY READ STORIES YET'
-                        : filter === 'radar' && radarTerms.length === 0
-                          ? 'YOUR MY RADAR IS EMPTY'
+                        ? modeReadHistory.length === 0
+                          ? 'NO RECENTLY READ STORIES YET'
+                          : 'NO READ STORIES MATCH'
+                        : filter === 'radar'
+                          ? radarTerms.length === 0
+                            ? 'YOUR RADAR IS EMPTY'
+                            : 'NO RADAR MATCHES'
                           : 'NO MATCHING DISPATCHES'}
                   </h2>
                   <p className="text-[var(--ink-muted)] max-w-md mx-auto my-3 text-sm">
                     {filter === 'saved'
-                      ? 'Tap the bookmark icon on any dispatch to save it to your personal Read-Later queue.'
+                      ? modeSavedArticles.length === 0
+                        ? 'Tap the bookmark icon on any dispatch to save it to your personal Read-Later queue.'
+                        : 'No saved stories match your current search or filters. Clear the search to see your full Read-Later queue.'
                       : filter === 'history'
-                        ? 'Click any headline to open it in the Terminal Reader Drawer — stories you read will appear here automatically.'
+                        ? modeReadHistory.length === 0
+                          ? 'Click any headline to open it in the Terminal Reader Drawer — stories you read will appear here automatically.'
+                          : 'No recently read stories match your current search or filters.'
                         : filter === 'radar' && radarTerms.length === 0
-                          ? 'Add coins, stocks, or keywords in the My Radar bar above (or click Quick Pin) to build your custom live news stream.'
+                          ? 'Add coins, stocks, or keywords in the My Desk bar above (or click Quick Pin) to build your custom news stream.'
                           : 'No reports match your current category, Signal Only filter, or search criteria. Try resetting or widening your filter.'}
                   </p>
                   <div className="flex gap-3 justify-center mt-5 flex-wrap">
@@ -3112,8 +3219,8 @@ export default function App() {
                 /* Article Grid */
                 <>
                   {(() => {
-                    const gridStartOffset = showFrontPageHero ? 6 : 0;
-                    const gridArticles = showFrontPageHero ? visibleArticles.slice(6) : visibleArticles;
+                    const gridStartOffset = showFrontPageHero ? FRONT_PAGE_STORY_COUNT : 0;
+                    const gridArticles = showFrontPageHero ? visibleArticles.slice(FRONT_PAGE_STORY_COUNT) : visibleArticles;
                     const sponsoredCardIndex =
                       gridArticles.length >= 4
                         ? 3
@@ -3216,8 +3323,8 @@ export default function App() {
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             className={`fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none max-w-md px-4 w-full ${
               audioPlayer.isActive
-                ? 'bottom-[calc(132px+env(safe-area-inset-bottom,0px))]'
-                : 'bottom-[calc(74px+env(safe-area-inset-bottom,0px))]'
+                ? 'bottom-[calc(var(--bottom-shell-h,78px)+84px)]'
+                : 'bottom-[calc(var(--bottom-shell-h,78px)+26px)]'
             }`}
           >
             <div className="px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-[var(--surface-solid)]/95 text-emerald-500 dark:text-emerald-400 font-mono text-xs shadow-2xl backdrop-blur-md flex items-center gap-2 text-center justify-center">
@@ -3228,37 +3335,73 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Bottom Fixed Ticker Strip: LiveCoinWatch in Crypto Mode, Global Stock Tape in World Mode */}
-      <div 
-        id="tickers" 
-        className={`fixed bottom-0 left-0 right-0 z-90 border-t border-[var(--border)] shadow-2xl pb-[env(safe-area-inset-bottom,0px)] transition-colors duration-300 ${
-          isDark || mode === 'crypto' ? 'bg-[#060608]' : 'bg-[#ffffff]'
-        }`}
-      >
-        {/* Crypto Mode: LiveCoinWatch Crypto Marquee */}
-        <div className={mode === 'crypto' ? 'block' : 'hidden'}>
-          <div 
-            className="livecoinwatch-widget-5" 
-            lcw-base="USD" 
-            lcw-color-tx="#abb8c3" 
-            lcw-marquee-1="coins" 
-            lcw-marquee-2="movers" 
-            lcw-marquee-items="15"
-          ></div>
+      {/* Bottom Fixed Shell: market ticker above the mobile tab bar, which owns the bottom edge */}
+      <div id="bottom-shell" ref={bottomShellRef} className="fixed bottom-0 left-0 right-0 z-70">
+        {/* Fixed Ticker Strip: LiveCoinWatch in Crypto Mode, Global Stock Tape in World Mode */}
+        <div 
+          id="tickers" 
+          className={`border-t border-[var(--border)] shadow-2xl overflow-hidden lg:pb-[env(safe-area-inset-bottom,0px)] transition-colors duration-300 ${
+            isDark || mode === 'crypto' ? 'bg-[#060608]' : 'bg-[#ffffff]'
+          }`}
+        >
+          {/* Crypto Mode: LiveCoinWatch Crypto Marquee */}
+          <div className={mode === 'crypto' ? 'block' : 'hidden'}>
+            <div 
+              className="livecoinwatch-widget-5" 
+              lcw-base="USD" 
+              lcw-color-tx="#abb8c3" 
+              lcw-marquee-1="coins" 
+              lcw-marquee-2="movers" 
+              lcw-marquee-items="15"
+            ></div>
+          </div>
+
+          {/* World News Mode: Global Stock Market & Indices Ticker */}
+          {mode === 'world' && (
+            <div>
+              <StockTickerTape
+                isDark={isDark}
+                marketQuotes={marketQuotes}
+                articles={currentModeArticles}
+                onOpenArticle={handleOpenReader}
+                onSelectSymbol={handleTickerSelectSymbol}
+              />
+            </div>
+          )}
         </div>
 
-        {/* World News Mode: Global Stock Market & Indices Ticker */}
-        {mode === 'world' && (
-          <div>
-            <StockTickerTape
-              isDark={isDark}
-              marketQuotes={marketQuotes}
-              articles={currentModeArticles}
-              onOpenArticle={handleOpenReader}
-              onSelectSymbol={handleTickerSelectSymbol}
-            />
-          </div>
-        )}
+        <MobileTabBar
+          filter={filter}
+          savedCount={modeSavedArticles.length}
+          radarCount={radarMatchCount}
+          toolsOpen={showToolsMenu}
+          menuOrigin={toolsMenuOrigin}
+          onSelectFeed={() => {
+            setShowToolsMenu(false);
+            setFilter('all');
+            setActiveRegion('all');
+            setQuery('');
+            window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+          }}
+          onSelectSaved={() => {
+            setShowToolsMenu(false);
+            handleSetFilter('saved');
+            window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+          }}
+          onSelectRadar={() => {
+            setShowToolsMenu(false);
+            handleSetFilter('radar');
+            window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+          }}
+          onToggleTools={() => {
+            if (showToolsMenu) {
+              setShowToolsMenu(false);
+            } else {
+              setToolsMenuOrigin('tools');
+              setShowToolsMenu(true);
+            }
+          }}
+        />
       </div>
     </div>
   );

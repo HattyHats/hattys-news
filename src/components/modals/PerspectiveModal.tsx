@@ -92,7 +92,7 @@ export function PerspectiveModal({
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 15 }}
-        className="relative w-full max-w-5xl max-h-[90dvh] sm:max-h-[88dvh] flex flex-col bg-[var(--surface-solid)] border border-[var(--border)] rounded-2xl shadow-2xl z-10 text-[var(--ink)] overflow-hidden select-text"
+        className="tap-surface relative w-full max-w-5xl max-h-[90dvh] sm:max-h-[88dvh] flex flex-col bg-[var(--surface-solid)] border border-[var(--border)] rounded-2xl shadow-2xl z-10 text-[var(--ink)] overflow-hidden select-text"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky Header with Unmissable Touch-Friendly Close Button */}

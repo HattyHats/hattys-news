@@ -64,10 +64,13 @@ export function NotificationModal({
         onClick={onClose}
       />
       <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Breaking News Notifications"
         initial={{ opacity: 0, scale: 0.92, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.92, y: 20 }}
-        className="relative w-full max-w-lg bg-[var(--surface-solid)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 shadow-2xl z-10 max-h-[90dvh] overflow-y-auto overscroll-contain touch-scroll text-[var(--ink)] select-text touch-pan-y scrollbar-thin"
+        className="tap-surface relative w-full max-w-lg bg-[var(--surface-solid)] border border-[var(--border)] rounded-2xl p-5 sm:p-6 shadow-2xl z-10 max-h-[90dvh] overflow-y-auto overscroll-contain touch-scroll text-[var(--ink)] select-text touch-pan-y scrollbar-thin"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -176,19 +179,24 @@ export function NotificationModal({
                   type="button"
                   role="switch"
                   aria-checked={radarOnlyAlerts}
+                  aria-label="Alert only on My Desk keywords"
                   onClick={onToggleRadarOnlyAlerts}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
-                    radarOnlyAlerts
-                      ? 'bg-cyan-500 border-cyan-400'
-                      : 'bg-black/30 dark:bg-white/10 border-[var(--border)]'
-                  }`}
+                  className="inline-flex min-h-10 min-w-11 shrink-0 items-center justify-center cursor-pointer"
                   title={radarOnlyAlerts ? 'Alerting only on My Desk keywords' : 'Alerting on all major breaking stories'}
                 >
                   <span
-                    className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-                      radarOnlyAlerts ? 'translate-x-5' : 'translate-x-1'
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full border transition-colors ${
+                      radarOnlyAlerts
+                        ? 'bg-cyan-500 border-cyan-400'
+                        : 'bg-black/30 dark:bg-white/10 border-[var(--border)]'
                     }`}
-                  />
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                        radarOnlyAlerts ? 'translate-x-5' : 'translate-x-1'
+                      }`}
+                    />
+                  </span>
                 </button>
               </div>
 

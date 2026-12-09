@@ -150,7 +150,7 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
                 ? 'bg-amber-500/20 text-amber-500 border border-amber-500/40 shadow-sm'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
             }`}
-            title="Show Live Commodities & Energy"
+            title="Show Commodities & Energy (delayed quotes)"
           >
             <span className={`w-1.5 h-1.5 rounded-full ${tickerView === 'commodities' ? 'bg-amber-500' : 'bg-gray-400'} shrink-0`} />
             COMMODITIES
@@ -162,7 +162,7 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
                 ? 'bg-blue-500/20 text-blue-500 border border-blue-500/40 shadow-sm'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
             }`}
-            title="Show Live Stocks & Indices"
+            title="Show Stocks & Indices (delayed quotes)"
           >
             <span className={`w-1.5 h-1.5 rounded-full ${tickerView === 'stocks' ? 'bg-blue-500' : 'bg-gray-400'} shrink-0`} />
             STOCKS
@@ -170,8 +170,8 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
         </div>
       )}
 
-      {/* Stream of Live Assets with Flash Indicators & "Why It's Moving" Popover */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      {/* Stream of Assets with Flash Indicators & "Why It's Moving" Popover */}
+      <div className="flex items-center gap-1 shrink-0">
         {activeItems.map((item) => {
           const filterSym = getFilterSymbolForAsset(item);
           const cleanActive = activeQuery.trim().replace(/^\$/, '').toLowerCase();
@@ -192,14 +192,14 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
               onMouseLeave={handleItemLeave}
               title={
                 !hasQuote
-                  ? `${item.name} — waiting for a live quote`
+                  ? `${item.name} — waiting for a quote`
                   : isSelected
                     ? `Filtering by ${item.name} — click again to clear`
                     : isBigMover
                       ? `Big Mover (${isUp ? '+' : ''}${item.change24h.toFixed(2)}%) — hover for driving headlines or click to filter`
                       : `Hover for ${item.name} headlines or click to filter news`
               }
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-xs transition-all duration-200 shrink-0 cursor-pointer active:scale-95 ${
+              className={`flex items-center gap-1 px-1.5 py-1 rounded-lg border font-mono text-[11.5px] transition-all duration-200 shrink-0 cursor-pointer active:scale-95 ${
                 isSelected
                   ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--ink)] ring-1 ring-[var(--accent)] shadow-sm'
                   : isBigMover

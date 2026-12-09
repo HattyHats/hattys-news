@@ -34,9 +34,9 @@ export function AudioMiniPlayer({ player, mode, onOpenArticle }: AudioMiniPlayer
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 24, scale: 0.97 }}
           transition={{ duration: 0.2 }}
-          className="fixed bottom-[calc(58px+env(safe-area-inset-bottom,0px))] left-2.5 right-2.5 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-2xl z-[95]"
+          className="fixed bottom-[calc(var(--bottom-shell-h,78px)+8px)] left-2.5 right-2.5 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-2xl z-[95]"
         >
-          <div className={`rounded-2xl border px-3 sm:px-4 py-2.5 shadow-2xl backdrop-blur-xl flex items-center justify-between gap-2.5 sm:gap-3 ${
+          <div className={`tap-surface rounded-2xl border px-3 sm:px-4 py-2.5 shadow-2xl backdrop-blur-xl flex items-center justify-between gap-2.5 sm:gap-3 ${
             mode === 'world'
               ? 'bg-[var(--surface-solid)]/95 border-blue-500/45 shadow-blue-950/30'
               : 'bg-[var(--surface-solid)]/95 border-emerald-500/45 shadow-black/50'

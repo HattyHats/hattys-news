@@ -13,6 +13,7 @@ interface ShareSnapshotModalProps {
   mode: AppMode;
   marketQuotes: Record<string, { price: number; change24h: number; formatted: string }>;
   userVote: PulseVote | null;
+  liveCrowd?: { up: number; down: number } | null;
   relatedCount: number;
   onClose: () => void;
 }
@@ -79,6 +80,7 @@ export function ShareSnapshotModal({
   mode,
   marketQuotes,
   userVote,
+  liveCrowd = null,
   relatedCount,
   onClose,
 }: ShareSnapshotModalProps) {
@@ -292,7 +294,7 @@ export function ShareSnapshotModal({
     }
 
     // 6. Community Pulse & Consensus Bar
-    const pulse = computeStoryPulse(article, cardMode, userVote);
+    const pulse = computeStoryPulse(article, cardMode, userVote, liveCrowd);
     const pulseY = boxTop + boxHeight + 22;
 
     drawRoundedRect(ctx, 56, pulseY, W - 112, 62, 12);
@@ -390,7 +392,7 @@ export function ShareSnapshotModal({
     ctx.fillStyle = isWorld ? '#60a5fa' : '#f87171';
     const wmW = ctx.measureText(watermark).width;
     ctx.fillText(watermark, W - 56 - wmW, footerY + 22);
-  }, [isOpen, article, mode, marketQuotes, userVote, relatedCount]);
+  }, [isOpen, article, mode, marketQuotes, userVote, liveCrowd, relatedCount]);
 
   if (!isOpen || !article) return null;
 
@@ -477,7 +479,7 @@ export function ShareSnapshotModal({
           initial={{ opacity: 0, scale: 0.95, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 12 }}
-          className="relative w-full max-w-3xl bg-[var(--surface-solid)] border border-[var(--border)] rounded-2xl shadow-2xl z-10 text-[var(--ink)] overflow-hidden flex flex-col max-h-[92dvh]"
+          className="tap-surface relative w-full max-w-3xl bg-[var(--surface-solid)] border border-[var(--border)] rounded-2xl shadow-2xl z-10 text-[var(--ink)] overflow-hidden flex flex-col max-h-[92dvh]"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}

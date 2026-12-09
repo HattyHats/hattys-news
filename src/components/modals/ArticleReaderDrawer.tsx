@@ -302,7 +302,7 @@ export function ArticleReaderDrawer({
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'spring', stiffness: 340, damping: 34 }}
-              className="relative w-full sm:max-w-2xl h-dvh bg-[var(--surface-solid)] border-l border-[var(--border)] shadow-2xl z-10 flex flex-col text-[var(--ink)] select-text overflow-hidden pt-[env(safe-area-inset-top,0px)]"
+              className="tap-surface relative w-full sm:max-w-2xl h-dvh bg-[var(--surface-solid)] border-l border-[var(--border)] shadow-2xl z-10 flex flex-col text-[var(--ink)] select-text overflow-hidden pt-[env(safe-area-inset-top,0px)]"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Sticky Top Utility Bar */}
@@ -557,7 +557,7 @@ export function ArticleReaderDrawer({
                       </span>
                       {pulse.liveCrowdVotes > 0 && (
                         <span className="px-1.5 py-[1px] rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 text-[9px]">
-                          LIVE CROWD
+                          CROWD VOTES
                         </span>
                       )}
                     </span>
