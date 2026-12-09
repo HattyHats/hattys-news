@@ -36,6 +36,9 @@ export const StockTickerTape = memo(function StockTickerTape({
   const [quotes, setQuotes] = useState<TapeQuote[]>(() =>
     market === 'crypto' ? INITIAL_CRYPTO_TAPE_QUOTES : INITIAL_TAPE_QUOTES
   );
+  // A finger on the tape stops it at once, so the tap lands on the asset that
+  // was under the finger instead of one that slid past during the tap.
+  const [touchPaused, setTouchPaused] = useState(false);
 
   const [hoveredTicker, setHoveredTicker] = useState<HoveredTickerData | null>(null);
   const hoverOpenTimerRef = useRef<number | null>(null);
@@ -183,10 +186,13 @@ export const StockTickerTape = memo(function StockTickerTape({
       <div
         className="stock-tape no-scrollbar w-full h-[48px] flex items-center relative"
         style={{ minHeight: '48px', height: '48px' }}
+        onTouchStart={() => setTouchPaused(true)}
+        onTouchEnd={() => setTouchPaused(false)}
+        onTouchCancel={() => setTouchPaused(false)}
       >
         <div
           className="stock-marquee-track"
-          style={hoveredTicker ? { animationPlayState: 'paused' } : undefined}
+          style={hoveredTicker || touchPaused ? { animationPlayState: 'paused' } : undefined}
         >
           {renderStrip('copy-a')}
           {renderStrip('copy-b')}
