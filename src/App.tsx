@@ -356,6 +356,19 @@ export default function App() {
       const cleanPrev = prev.trim().replace(/^\$/, '').toLowerCase();
       return cleanPrev === symbol.toLowerCase() ? '' : symbol;
     });
+
+    // Tapping an asset in a ticker must show what changed. When the reader has
+    // already scrolled into the feed, bring the filtered list back under the header.
+    window.setTimeout(() => {
+      const feed = document.getElementById('main-feed');
+      const topBar = document.getElementById('sticky-top-bar');
+      if (!feed) return;
+      const offset = (topBar?.getBoundingClientRect().height ?? 0) + 8;
+      if (feed.getBoundingClientRect().top < offset) {
+        const top = feed.getBoundingClientRect().top + window.scrollY - offset;
+        window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      }
+    }, 90);
   }, []);
 
   // Feature 3 (Upgrade): Techmeme-Style "Group Duplicate Stories" Toggle (ON by default)
@@ -935,8 +948,8 @@ export default function App() {
       );
     };
     publishHeight();
-    // Async market widgets (LiveCoinWatch) change the shell height after mount;
-    // the timer is a fallback for browsers/tabs where ResizeObserver is delayed.
+    // The ticker can change the shell height after the first paint (quotes load,
+    // fonts settle); the timer is a fallback for browsers where ResizeObserver is delayed.
     const fallbackTimer = window.setTimeout(publishHeight, 1500);
     if (typeof ResizeObserver === 'undefined') {
       return () => {
@@ -2211,19 +2224,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
   }, []);
 
-  // LiveCoinWatch bottom widget loader
-  useEffect(() => {
-    const script = document.createElement('script');
-    script.src = 'https://www.livecoinwatch.com/static/lcw-widget.js';
-    script.defer = true;
-    document.body.appendChild(script);
-    return () => {
-      try {
-        document.body.removeChild(script);
-      } catch {}
-    };
-  }, []);
-
   const morningBriefPanel = (
     <MorningBrief
       showBrief={showBrief}
@@ -2474,7 +2474,7 @@ export default function App() {
       </div>
 
       {/* Main Stream Area */}
-      <main className="max-w-[1440px] mx-auto my-4 sm:my-6 px-3 sm:px-4">
+      <main id="main-feed" className="max-w-[1440px] mx-auto my-4 sm:my-6 px-3 sm:px-4">
         {/* Navigation Category Filters + World Regional Desk & Trending Dropdown Strip */}
         <FilterTabs
           categories={activeCategories}
@@ -3337,37 +3337,22 @@ export default function App() {
 
       {/* Bottom Fixed Shell: market ticker above the mobile tab bar, which owns the bottom edge */}
       <div id="bottom-shell" ref={bottomShellRef} className="fixed bottom-0 left-0 right-0 z-70">
-        {/* Fixed Ticker Strip: LiveCoinWatch in Crypto Mode, Global Stock Tape in World Mode */}
+        {/* Fixed Ticker Strip: self-hosted marquee in both modes (tap an asset to filter the feed) */}
         <div 
           id="tickers" 
           className={`border-t border-[var(--border)] shadow-2xl overflow-hidden lg:pb-[env(safe-area-inset-bottom,0px)] transition-colors duration-300 ${
             isDark || mode === 'crypto' ? 'bg-[#060608]' : 'bg-[#ffffff]'
           }`}
         >
-          {/* Crypto Mode: LiveCoinWatch Crypto Marquee */}
-          <div className={mode === 'crypto' ? 'block' : 'hidden'}>
-            <div 
-              className="livecoinwatch-widget-5" 
-              lcw-base="USD" 
-              lcw-color-tx="#abb8c3" 
-              lcw-marquee-1="coins" 
-              lcw-marquee-2="movers" 
-              lcw-marquee-items="15"
-            ></div>
-          </div>
-
-          {/* World News Mode: Global Stock Market & Indices Ticker */}
-          {mode === 'world' && (
-            <div>
-              <StockTickerTape
-                isDark={isDark}
-                marketQuotes={marketQuotes}
-                articles={currentModeArticles}
-                onOpenArticle={handleOpenReader}
-                onSelectSymbol={handleTickerSelectSymbol}
-              />
-            </div>
-          )}
+          <StockTickerTape
+            market={mode === 'crypto' ? 'crypto' : 'world'}
+            isDark={isDark || mode === 'crypto'}
+            activeQuery={query}
+            marketQuotes={marketQuotes}
+            articles={currentModeArticles}
+            onOpenArticle={handleOpenReader}
+            onSelectSymbol={handleTickerSelectSymbol}
+          />
         </div>
 
         <MobileTabBar

@@ -21,7 +21,7 @@ It's designed to feel like a professional trading tool, focusing on speed, reada
 - **Educational Tool**: Explains what the current sentiment means for the market, helping you make more informed decisions.
 
 ### 📈 Live Crypto Ticker
-- **Marquee Ticker**: A real-time price ticker powered by LiveCoinWatch, keeping you updated on the top coins and biggest movers without leaving the page.
+- **Marquee Ticker**: A built-in price ticker (live Coinbase/CoinGecko quotes in crypto mode, delayed Yahoo quotes in world mode), keeping you updated on major assets. Tap any asset to filter the feed by it.
 
 ### 🎨 Premium Design & UX
 - **Terminal Aesthetic**: A dark/light high-contrast UI inspired by professional financial terminals with a Front Page Lead + Developing Wire layout.

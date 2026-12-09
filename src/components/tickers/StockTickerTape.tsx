@@ -1,6 +1,6 @@
 import React, { memo, useState, useEffect, useRef, useMemo } from 'react';
 import { Article, TapeQuote } from '../../types';
-import { INITIAL_TAPE_QUOTES } from '../../config/assets';
+import { INITIAL_TAPE_QUOTES, INITIAL_CRYPTO_TAPE_QUOTES } from '../../config/assets';
 import {
   TickerMoverPopover,
   HoveredTickerData,
@@ -9,20 +9,34 @@ import {
 
 interface StockTickerTapeProps {
   isDark: boolean;
+  market?: 'world' | 'crypto';
+  activeQuery?: string;
   marketQuotes?: Record<string, { price: number; change24h: number; formatted: string }>;
   articles?: Article[];
   onOpenArticle?: (article: Article) => void;
   onSelectSymbol?: (symbol: string) => void;
 }
 
+function getFilterSymbol(q: TapeQuote): string {
+  if (q.id === 'OIL_CRUDE') return 'OIL';
+  if (q.ticker === 'XAU') return 'GOLD';
+  if (q.ticker === 'XAG') return 'SILVER';
+  return q.ticker;
+}
+
 export const StockTickerTape = memo(function StockTickerTape({
   isDark,
+  market = 'world',
+  activeQuery = '',
   marketQuotes,
   articles = [],
   onOpenArticle,
   onSelectSymbol,
 }: StockTickerTapeProps) {
-  const [quotes, setQuotes] = useState<TapeQuote[]>(INITIAL_TAPE_QUOTES);
+  const [quotes, setQuotes] = useState<TapeQuote[]>(() =>
+    market === 'crypto' ? INITIAL_CRYPTO_TAPE_QUOTES : INITIAL_TAPE_QUOTES
+  );
+
   const [hoveredTicker, setHoveredTicker] = useState<HoveredTickerData | null>(null);
   const hoverOpenTimerRef = useRef<number | null>(null);
   const hoverCloseTimerRef = useRef<number | null>(null);
@@ -42,12 +56,15 @@ export const StockTickerTape = memo(function StockTickerTape({
     return () => clearHoverTimers();
   }, []);
 
-  // Sync quotes whenever marketQuotes updates from centralized hook
+  // Swap the asset list on a mode switch, then merge the centralized quotes on
+  // every update. Both jobs live in one effect so a mode switch can never leave
+  // the tape stuck on "—" until the next price tick.
   useEffect(() => {
-    if (!marketQuotes) return;
-    setQuotes(prev =>
-      prev.map(item => {
-        const match = marketQuotes[item.id] || marketQuotes[item.ticker];
+    const base = market === 'crypto' ? INITIAL_CRYPTO_TAPE_QUOTES : INITIAL_TAPE_QUOTES;
+    setQuotes(prev => {
+      const sameList = prev.length === base.length && prev[0]?.id === base[0]?.id;
+      return (sameList ? prev : base).map(item => {
+        const match = marketQuotes?.[item.id] || marketQuotes?.[item.ticker];
         if (!match) return item;
         return {
           ...item,
@@ -55,9 +72,9 @@ export const StockTickerTape = memo(function StockTickerTape({
           change24h: match.change24h ?? item.change24h,
           formatted: match.formatted ?? item.formatted
         };
-      })
-    );
-  }, [marketQuotes]);
+      });
+    });
+  }, [market, marketQuotes]);
 
   const handleQuoteEnter = (q: TapeQuote, el: HTMLElement) => {
     if (typeof window !== 'undefined' && window.matchMedia && !window.matchMedia('(hover: hover)').matches) {
@@ -65,7 +82,7 @@ export const StockTickerTape = memo(function StockTickerTape({
     }
     clearHoverTimers();
     const rect = el.getBoundingClientRect();
-    const filterSym = q.id === 'OIL_CRUDE' ? 'OIL' : q.ticker === 'XAU' ? 'GOLD' : q.ticker === 'XAG' ? 'SILVER' : q.ticker;
+    const filterSym = getFilterSymbol(q);
     hoverOpenTimerRef.current = window.setTimeout(() => {
       setHoveredTicker({
         symbol: q.ticker,
@@ -92,21 +109,35 @@ export const StockTickerTape = memo(function StockTickerTape({
     [hoveredTicker?.filterSymbol, articles]
   );
 
+  const cleanActive = activeQuery.trim().replace(/^\$/, '').toLowerCase();
+
   const renderStrip = (copyKey: string) => (
     <div key={copyKey} className="flex items-center shrink-0">
       {quotes.map((q) => {
         const hasQuote = q.price > 0;
         const isUp = q.change24h >= 0;
         const isBigMover = hasQuote && Math.abs(q.change24h) >= 2;
+        const filterSym = getFilterSymbol(q);
+        const isSelected = cleanActive === filterSym.toLowerCase();
         return (
-          <a
+          <button
             key={`${copyKey}-${q.id}`}
-            href={q.url}
-            target="_blank"
-            rel="noopener noreferrer"
+            type="button"
+            onClick={() => {
+              clearHoverTimers();
+              setHoveredTicker(null);
+              onSelectSymbol?.(filterSym);
+            }}
             onMouseEnter={(e) => handleQuoteEnter(q, e.currentTarget)}
             onMouseLeave={handleQuoteLeave}
-            className={`flex items-center gap-2.5 px-5 h-[48px] border-r transition-colors whitespace-nowrap select-none ${
+            title={
+              isSelected
+                ? `Filtering by ${q.name} — tap again to clear`
+                : `Tap to filter the news by ${q.name}`
+            }
+            className={`flex items-center gap-2.5 px-5 h-[48px] border-r transition-colors whitespace-nowrap select-none cursor-pointer ${
+              isSelected ? 'ring-1 ring-inset ring-[var(--accent)]' : ''
+            } ${
               isDark
                 ? 'border-white/10 hover:bg-white/5 text-slate-100'
                 : 'border-slate-200 hover:bg-slate-100 text-slate-900'
@@ -141,7 +172,7 @@ export const StockTickerTape = memo(function StockTickerTape({
                 <span>{isUp ? '+' : ''}{q.change24h.toFixed(2)}%</span>
               </span>
             )}
-          </a>
+          </button>
         );
       })}
     </div>
@@ -150,7 +181,7 @@ export const StockTickerTape = memo(function StockTickerTape({
   return (
     <>
       <div
-        className="w-full h-[48px] overflow-hidden flex items-center relative"
+        className="stock-tape no-scrollbar w-full h-[48px] flex items-center relative"
         style={{ minHeight: '48px', height: '48px' }}
       >
         <div

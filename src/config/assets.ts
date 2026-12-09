@@ -52,6 +52,19 @@ export const DEFAULT_TOKENS: Record<string, TickerToken> = {
   'ADA-USD': { symbol: 'ADA', name: 'Cardano', price: 0, open24h: 0, change24h: 0, flash: null, formatted: PRICE_PLACEHOLDER },
 };
 
+export const INITIAL_CRYPTO_TAPE_QUOTES: TapeQuote[] = [
+  { id: 'BTC', ticker: 'BTC', name: 'Bitcoin', badge: '₿', color: '#f59e0b', price: 0, change24h: 0, formatted: PRICE_PLACEHOLDER, url: 'https://www.livecoinwatch.com/price/Bitcoin-BTC' },
+  { id: 'ETH', ticker: 'ETH', name: 'Ethereum', badge: 'Ξ', color: '#6366f1', price: 0, change24h: 0, formatted: PRICE_PLACEHOLDER, url: 'https://www.livecoinwatch.com/price/Ethereum-ETH' },
+  { id: 'SOL', ticker: 'SOL', name: 'Solana', badge: '◎', color: '#a855f7', price: 0, change24h: 0, formatted: PRICE_PLACEHOLDER, url: 'https://www.livecoinwatch.com/price/Solana-SOL' },
+  { id: 'XRP', ticker: 'XRP', name: 'XRP', badge: 'X', color: '#06b6d4', price: 0, change24h: 0, formatted: PRICE_PLACEHOLDER, url: 'https://www.livecoinwatch.com/price/XRP-XRP' },
+  { id: 'DOGE', ticker: 'DOGE', name: 'Dogecoin', badge: 'Ð', color: '#eab308', price: 0, change24h: 0, formatted: PRICE_PLACEHOLDER, url: 'https://www.livecoinwatch.com/price/Dogecoin-DOGE' },
+  { id: 'ADA', ticker: 'ADA', name: 'Cardano', badge: 'A', color: '#3b82f6', price: 0, change24h: 0, formatted: PRICE_PLACEHOLDER, url: 'https://www.livecoinwatch.com/price/Cardano-ADA' },
+  { id: 'BNB', ticker: 'BNB', name: 'BNB', badge: 'B', color: '#facc15', price: 0, change24h: 0, formatted: PRICE_PLACEHOLDER, url: 'https://www.livecoinwatch.com/price/BNB-BNB' },
+  { id: 'AVAX', ticker: 'AVAX', name: 'Avalanche', badge: 'AV', color: '#ef4444', price: 0, change24h: 0, formatted: PRICE_PLACEHOLDER, url: 'https://www.livecoinwatch.com/price/Avalanche-AVAX' },
+  { id: 'LINK', ticker: 'LINK', name: 'Chainlink', badge: 'L', color: '#2563eb', price: 0, change24h: 0, formatted: PRICE_PLACEHOLDER, url: 'https://www.livecoinwatch.com/price/Chainlink-LINK' },
+  { id: 'NEAR', ticker: 'NEAR', name: 'NEAR Protocol', badge: 'N', color: '#00ec97', price: 0, change24h: 0, formatted: PRICE_PLACEHOLDER, url: 'https://www.livecoinwatch.com/price/NEAR_Protocol-NEAR' },
+];
+
 export const INITIAL_TAPE_QUOTES: TapeQuote[] = [
   { id: 'SPY', ticker: 'SPY', name: 'S&P 500', badge: '500', color: '#2563eb', price: 0, change24h: 0, formatted: PRICE_PLACEHOLDER, url: 'https://finance.yahoo.com/quote/SPY' },
   { id: 'QQQ', ticker: 'QQQ', name: 'NASDAQ 100', badge: '100', color: '#0891b2', price: 0, change24h: 0, formatted: PRICE_PLACEHOLDER, url: 'https://finance.yahoo.com/quote/QQQ' },

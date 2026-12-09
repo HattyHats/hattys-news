@@ -231,7 +231,9 @@ export function FilterTabs({
       : null;
 
   const showResetPill = isTopicFiltered || isRegionFiltered || Boolean(activeTrendingObj) || activeFilter === 'catchup';
-  const wrapLeftRow = openMenu !== null || (mode === 'crypto' && showResetPill);
+  // World mode has more chips (Topic, Region, Trending, pins), so it always wraps into
+  // neat rows on phones instead of squeezing five or more buttons onto one line.
+  const wrapLeftRow = openMenu !== null || mode === 'world' || (mode === 'crypto' && showResetPill);
 
   return (
     <div
@@ -248,7 +250,7 @@ export function FilterTabs({
         }`}
       >
         {/* 1. TOPIC / CATEGORY DROPDOWN (Crypto & World News) */}
-        <div className="min-w-0 max-w-full sm:relative md:order-1">
+        <div className="min-w-0 max-w-full shrink-0 sm:relative md:order-1">
           <ChipButton
             id="topic-filter-dropdown"
             outerClassName="max-w-full"
@@ -372,7 +374,7 @@ export function FilterTabs({
 
         {/* 2. REGION DESK DROPDOWN (World News Mode Only) */}
         {mode === 'world' && onSetRegion && (
-          <div className="sm:relative md:order-2">
+          <div className="shrink-0 sm:relative md:order-2">
             <ChipButton
               id="region-filter-dropdown"
               type="button"
@@ -401,7 +403,7 @@ export function FilterTabs({
               </span>
               {!isBlindspotActive && <span>{activeRegionObj.icon}</span>}
               <span className={`font-bold tracking-wide truncate max-w-[115px] sm:max-w-none ${isBlindspotActive ? 'hidden sm:inline' : ''}`}>
-                <span className="sm:hidden">{activeRegionObj.shortLabel}</span>
+                <span className="sm:hidden">{activeRegionObj.id === 'all' ? 'REGION' : activeRegionObj.shortLabel}</span>
                 <span className="hidden sm:inline">{activeRegionObj.label}</span>
               </span>
               <span
@@ -582,7 +584,7 @@ export function FilterTabs({
 
         {/* 4. TRENDING RIGHT NOW DROPDOWN (Crypto & World News) */}
         {trendingTopics.length > 0 && onSelectTrendingTopic && (
-          <div className="min-w-0 max-w-full sm:relative md:order-3">
+          <div className="min-w-0 max-w-full shrink-0 sm:relative md:order-3">
             <ChipButton
               id="trending-filter-dropdown"
               outerClassName="max-w-full"

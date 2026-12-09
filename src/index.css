@@ -467,18 +467,41 @@
     background-size: 200% 100%;
   }
 
-  /* Bottom World Stock Ticker Tape Marquee */
+  /* Bottom Market Ticker Tape Marquee */
+  .stock-tape {
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
   .stock-marquee-track {
     display: flex;
     align-items: center;
     width: max-content;
-    animation: stockMarquee 42s linear infinite;
     will-change: transform;
   }
 
-  .stock-marquee-track:hover,
-  .stock-marquee-track:active {
-    animation-play-state: paused;
+  /* Desktop keeps the scrolling marquee; touch screens get a still strip that
+     swipes sideways, so a tap always lands on the asset the user aimed at. */
+  @media (hover: hover) and (pointer: fine) {
+    .stock-tape {
+      overflow: hidden;
+    }
+
+    .stock-marquee-track {
+      animation: stockMarquee 42s linear infinite;
+    }
+
+    .stock-marquee-track:hover,
+    .stock-marquee-track:active {
+      animation-play-state: paused;
+    }
+  }
+
+  @media (hover: none), (pointer: coarse) {
+    .stock-marquee-track > div:nth-child(2) {
+      display: none;
+    }
   }
 
   @keyframes stockMarquee {
