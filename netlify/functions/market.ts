@@ -25,7 +25,7 @@ const COMMODITIES = [
   { key: 'SILVER', quote: 'SI=F', digits: 2 },
   { key: 'NAT_GAS', quote: 'NG=F', digits: 3 },
   { key: 'COPPER', quote: 'HG=F', digits: 3 },
-  { key: 'URANIUM', quote: 'UX=F', digits: 2 },
+  { key: 'URANIUM', quote: 'URA', digits: 2 },
 ];
 
 const STOCKS = [
@@ -100,33 +100,88 @@ function buildMarketPayload(results: Record<string, Quote>) {
   };
 }
 
+const COINGECKO_CRYPTO_IDS: Record<string, string> = {
+  'BTC-USD': 'bitcoin',
+  'ETH-USD': 'ethereum',
+  'SOL-USD': 'solana',
+  'XRP-USD': 'ripple',
+  'DOGE-USD': 'dogecoin',
+  'BNB-USD': 'binancecoin',
+  'ADA-USD': 'cardano',
+  'AVAX-USD': 'avalanche-2',
+  'LINK-USD': 'chainlink',
+  'NEAR-USD': 'near',
+};
+
+const STALE_FALLBACK_MAX_AGE_MS = 15 * 60 * 1000;
 let marketCache: { data: any; timestamp: number } = { data: null, timestamp: 0 };
+let lastGoodMarketCache: { data: any; timestamp: number } = { data: null, timestamp: 0 };
+
+async function fetchYahooChart(sym: string): Promise<Quote | null> {
+  const hosts = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
+  for (const host of hosts) {
+    try {
+      const r = await fetch(
+        `https://${host}/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1d`,
+        {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+          signal: AbortSignal.timeout(4000),
+        }
+      );
+      if (!r.ok) continue;
+      const json: any = await r.json();
+      const meta = json.chart?.result?.[0]?.meta;
+      if (meta && typeof meta.regularMarketPrice === 'number' && Number.isFinite(meta.regularMarketPrice) && meta.regularMarketPrice > 0) {
+        const price = meta.regularMarketPrice;
+        const prev = meta.chartPreviousClose || meta.previousClose || price;
+        return { price, change: prev ? ((price - prev) / prev) * 100 : 0 };
+      }
+    } catch {
+      // Try next host
+    }
+  }
+  return null;
+}
 
 async function fetchQuotes(): Promise<Record<string, Quote>> {
   const results: Record<string, Quote> = {};
   await Promise.all(
     ALL_SYMBOLS.map(async (sym) => {
-      try {
-        const r = await fetch(
-          `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1d`,
-          {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
-            signal: AbortSignal.timeout(4500),
-          }
-        );
-        if (!r.ok) return;
-        const json: any = await r.json();
-        const meta = json.chart?.result?.[0]?.meta;
-        if (meta && typeof meta.regularMarketPrice === 'number') {
-          const price = meta.regularMarketPrice;
-          const prev = meta.chartPreviousClose || meta.previousClose || price;
-          results[sym] = { price, change: prev ? ((price - prev) / prev) * 100 : 0 };
-        }
-      } catch {
-        // Omitted from the payload — the client shows "—" rather than a stale number.
-      }
+      const q = await fetchYahooChart(sym);
+      if (q) results[sym] = q;
     })
   );
+
+  // If Yahoo throttled any crypto symbols, fill only the missing ones from CoinGecko
+  const missingCrypto = CRYPTO.filter(c => !results[c.quote] && COINGECKO_CRYPTO_IDS[c.quote]);
+  if (missingCrypto.length > 0) {
+    try {
+      const ids = missingCrypto.map(c => COINGECKO_CRYPTO_IDS[c.quote]).join(',');
+      const cgRes = await fetch(
+        `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=usd&include_24hr_change=true`,
+        {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+          signal: AbortSignal.timeout(4000),
+        }
+      );
+      if (cgRes.ok) {
+        const cg: any = await cgRes.json();
+        for (const spec of missingCrypto) {
+          const cgId = COINGECKO_CRYPTO_IDS[spec.quote];
+          const entry = cg?.[cgId];
+          if (entry && typeof entry.usd === 'number' && Number.isFinite(entry.usd) && entry.usd > 0) {
+            const change = typeof entry.usd_24h_change === 'number' && Number.isFinite(entry.usd_24h_change)
+              ? entry.usd_24h_change
+              : 0;
+            results[spec.quote] = { price: entry.usd, change };
+          }
+        }
+      }
+    } catch {
+      // Leave missing symbols omitted rather than inventing prices.
+    }
+  }
+
   return results;
 }
 
@@ -164,10 +219,23 @@ export const handler: Handler = async (event) => {
   try {
     const results = await fetchQuotes();
     const payload = buildMarketPayload(results);
+    const fetchedAt = Date.now();
 
-    // Cache partial results too: empty groups are honest, and retrying every second
-    // only adds upstream load without producing prices.
-    marketCache = { data: payload, timestamp: Date.now() };
+    // Never wipe a valid cached market snapshot with an upstream 429/0-quote failure.
+    // Serve last-known-good real quotes (marked stale with their original asOf) for up to 15m.
+    let responsePayload: any = payload;
+    if (payload.okCount > 0) {
+      lastGoodMarketCache = { data: payload, timestamp: fetchedAt };
+      marketCache = { data: payload, timestamp: fetchedAt };
+    } else if (
+      lastGoodMarketCache.data &&
+      fetchedAt - lastGoodMarketCache.timestamp < STALE_FALLBACK_MAX_AGE_MS
+    ) {
+      responsePayload = { ...lastGoodMarketCache.data, stale: true };
+      marketCache = { data: responsePayload, timestamp: fetchedAt };
+    } else {
+      marketCache = { data: payload, timestamp: fetchedAt };
+    }
 
     return {
       statusCode: 200,
@@ -179,7 +247,7 @@ export const handler: Handler = async (event) => {
           : "public, max-age=30, s-maxage=30",
         ...(isBypass ? { "Pragma": "no-cache", "Expires": "0" } : {}),
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(responsePayload),
     };
   } catch (error: any) {
     console.error("Error in netlify /api/market:", error?.message || error);

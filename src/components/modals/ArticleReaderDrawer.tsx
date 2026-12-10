@@ -124,7 +124,11 @@ export function ArticleReaderDrawer({
 
     const rssBody = (article.fullText || article.snippet || '').trim();
     const rssParas = rssBody ? rssBody.split(/\n{2,}/).filter(Boolean) : [];
-    const needsExtract = rssBody.length < 520 || rssParas.length < 3;
+    const isNonExtractableLink =
+      article.src === 'Hacker News Wire' ||
+      article.src === 'USGS Seismic Wire' ||
+      /^https?:\/\/news\.google\.com\/rss\/articles\//i.test(article.link);
+    const needsExtract = !isNonExtractableLink && (rssBody.length < 520 || rssParas.length < 3);
 
     if (!needsExtract) {
       setExtractedStory(null);

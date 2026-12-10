@@ -54,9 +54,10 @@ This project is optimized for **Netlify**. To deploy:
 **Hatty's News** is part of the Hatty ecosystem, a collection of tools and resources dedicated to crypto education and market intelligence.
 
 - **Learn With Hatty**: [earnwithhatty.com](https://earnwithhatty.com/)
-- **Token-Tokens**: [hattyhats.github.io/token-tokens/](https://hattyhats.github.io/token-tokens/)
-- **Open-Focus**: [hattyhats.github.io/Open-Focus/](https://hattyhats.github.io/Open-Focus/)
-- **Hatty's Universe**: [hatty-universe.netlify.app](https://hatty-universe.netlify.app/)
+- **Token-Tokens**: [token-tokens.org](https://token-tokens.org/)
+- **HattyFocus**: [hattyfocus.org](https://hattyfocus.org/)
+- **Hatty's GIF Maker**: [hattygifmaker.org](https://hattygifmaker.org/)
+- **Hatty's Universe**: [hattyuniverse.org](https://hattyuniverse.org/)
 
 ---
 

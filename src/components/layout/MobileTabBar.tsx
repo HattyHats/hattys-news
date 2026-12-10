@@ -23,9 +23,9 @@ interface TabItem {
 }
 
 /**
- * Fixed mobile bottom navigation. Owns the bottom edge, with the market ticker
- * stacked directly above it, and keeps every target at 56px tall (well above
- * the 40px minimum). Hidden from `lg` upward where the desktop header takes over.
+ * Fixed mobile bottom navigation. Owns the bottom edge on phones and tablets
+ * (< lg) and keeps every target at 56px tall (well above the 40px minimum).
+ * Hidden from `lg` upward where the desktop header and bottom ticker take over.
  */
 export function MobileTabBar({
   filter,
@@ -83,7 +83,7 @@ export function MobileTabBar({
     },
     {
       key: 'radar',
-      label: 'RADAR',
+      label: 'MY DESK',
       icon: Crosshair,
       active: filter === 'radar',
       badge: radarCount,
@@ -119,7 +119,7 @@ export function MobileTabBar({
                 tab.key === 'saved' && tab.badge
                   ? `Saved stories (${tab.badge})`
                   : tab.key === 'radar' && tab.badge
-                    ? `My Radar (${tab.badge} matches)`
+                    ? `My Desk (${tab.badge} matches)`
                     : tab.label
               }
               className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[56px] w-full px-1 py-1.5 select-none transition-colors cursor-pointer active:bg-black/5 dark:active:bg-white/5 ${

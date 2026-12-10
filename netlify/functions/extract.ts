@@ -12,7 +12,11 @@ const ALLOWED_ARTICLE_DOMAINS = [
   'channelnewsasia.com', 'africanews.com', 'rte.ie', 'euronews.com', 'scmp.com',
   'middleeasteye.net', 'mercopress.com', 'thehindu.com', 'cnbc.com', 'politico.com',
   'nasa.gov', 'space.com', 'phys.org', 'sciencedaily.com', 'arstechnica.com',
-  'theverge.com', 'reuters.com', 'apnews.com'
+  'theverge.com', 'reuters.com', 'apnews.com',
+  'dlnews.com', 'coingape.com', 'afp.com', 'pbs.org', 'kyivindependent.com',
+  'thenationalnews.com', 'timesofisrael.com', 'nhk.or.jp', 'japantimes.co.jp',
+  'koreaherald.com', 'allafrica.com', 'dailymaverick.co.za', 'batimes.com.ar',
+  'earthquake.usgs.gov'
 ];
 
 function isAllowedUrl(inputUrl: string): boolean {

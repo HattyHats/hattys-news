@@ -22,7 +22,7 @@ export const ASSET_DEFINITIONS: AssetDefinition[] = [
   { id: 'OIL_CRUDE', symbol: 'OIL', name: 'Crude Oil', type: 'commodity', regex: /\b(Crude Oil|Oil|Brent|WTI|Petroleum|OPEC)\b/i, color: '#ea580c', marketKey: 'OIL_CRUDE' },
   { id: 'NAT_GAS', symbol: 'NATGAS', name: 'Natural Gas', type: 'commodity', regex: /\b(Natural Gas|NatGas|LNG)\b/i, color: '#0284c7', marketKey: 'NAT_GAS' },
   { id: 'COPPER', symbol: 'COPPER', name: 'Copper', type: 'commodity', regex: /\b(Copper)\b/i, color: '#d97706', marketKey: 'COPPER' },
-  { id: 'URANIUM', symbol: 'URANIUM', name: 'Uranium', type: 'commodity', regex: /\b(Uranium)\b/i, color: '#10b981', marketKey: 'URANIUM' },
+  { id: 'URANIUM', symbol: 'URA', name: 'Uranium ETF', type: 'commodity', regex: /\b(Uranium|\$?URA)\b/i, color: '#10b981', marketKey: 'URANIUM' },
 
   // Top Equities & Tech
   { id: 'NVDA', symbol: 'NVDA', name: 'Nvidia', type: 'stock', regex: /\b(\$?NVDA|Nvidia)\b/i, color: '#16a34a', marketKey: 'NVDA' },
@@ -87,7 +87,7 @@ export const DEFAULT_COMMODITIES: Record<string, CommodityItem> = {
   SILVER: { name: 'Silver Spot', ticker: 'SI=F', symbol: 'SILVER', price: 0, open24h: 0, change24h: 0, flash: null, unit: 'USD/oz', formatted: PRICE_PLACEHOLDER },
   NAT_GAS: { name: 'Natural Gas', ticker: 'NG=F', symbol: 'NATGAS', price: 0, open24h: 0, change24h: 0, flash: null, unit: 'USD/MMBtu', formatted: PRICE_PLACEHOLDER },
   COPPER: { name: 'Copper Spot', ticker: 'HG=F', symbol: 'COPPER', price: 0, open24h: 0, change24h: 0, flash: null, unit: 'USD/lb', formatted: PRICE_PLACEHOLDER },
-  URANIUM: { name: 'Uranium Yellowcake', ticker: 'UX=F', symbol: 'URANIUM', price: 0, open24h: 0, change24h: 0, flash: null, unit: 'USD/lb', formatted: PRICE_PLACEHOLDER },
+  URANIUM: { name: 'Uranium ETF', ticker: 'URA', symbol: 'URA', price: 0, open24h: 0, change24h: 0, flash: null, unit: 'ETF', formatted: PRICE_PLACEHOLDER },
 };
 
 export const DEFAULT_STOCKS: Record<string, CommodityItem> = {

@@ -43,10 +43,10 @@
     color: var(--ink);
     font-family: var(--font-body);
     min-height: 100vh;
-    /* Clears the fixed mobile tab bar + ticker; the bar is hidden at lg.
-       The measured shell height already includes the safe area; the fallback
-       matches the original 158px reservation before the shell mounts. */
-    padding-bottom: calc(var(--bottom-shell-h, calc(140px + env(safe-area-inset-bottom, 0px))) + 18px);
+    /* Clears the fixed bottom bar (mobile tab bar on <lg; desktop ticker tape on lg+).
+       The measured shell height already includes the safe area; the fallback matches
+       the 56px mobile tab bar before ResizeObserver mounts. */
+    padding-bottom: calc(var(--bottom-shell-h, calc(56px + env(safe-area-inset-bottom, 0px))) + 18px);
     background-image: 
       radial-gradient(circle at 50% 0%, rgba(220, 38, 38, 0.06) 0%, transparent 60%),
       radial-gradient(circle at 100% 50%, rgba(220, 38, 38, 0.02) 0%, transparent 40%);
@@ -62,7 +62,7 @@
 
   @media (min-width: 1024px) {
     body {
-      padding-bottom: calc(var(--bottom-shell-h, calc(83px + env(safe-area-inset-bottom, 0px))) + 15px);
+      padding-bottom: calc(var(--bottom-shell-h, calc(49px + env(safe-area-inset-bottom, 0px))) + 15px);
     }
   }
 
@@ -467,7 +467,7 @@
     background-size: 200% 100%;
   }
 
-  /* Bottom Market Ticker Tape Marquee (runs on phones and desktop alike) */
+  /* Bottom Market Ticker Tape Marquee (desktop-only strip; touch devices never latch :hover) */
   .stock-tape {
     overflow: hidden;
     -webkit-overflow-scrolling: touch;
@@ -481,11 +481,11 @@
     will-change: transform;
   }
 
-  /* Holding a finger on the tape (or hovering with a mouse) pauses it, so the
-     asset under the finger stays put long enough for the tap to land. */
-  .stock-marquee-track:hover,
-  .stock-marquee-track:active {
-    animation-play-state: paused;
+  /* Pause marquee only on pointer-fine hover devices so touch screens never latch a frozen state. */
+  @media (hover: hover) and (pointer: fine) {
+    .stock-marquee-track:hover {
+      animation-play-state: paused;
+    }
   }
 
   @keyframes stockMarquee {

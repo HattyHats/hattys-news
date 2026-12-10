@@ -20,7 +20,11 @@ const ALLOWED_FEED_DOMAINS = [
   'channelnewsasia.com', 'africanews.com', 'rte.ie', 'euronews.com', 'scmp.com',
   'middleeasteye.net', 'mercopress.com', 'thehindu.com', 'cnbc.com', 'politico.com',
   'nasa.gov', 'space.com', 'phys.org', 'sciencedaily.com', 'arstechnica.com',
-  'theverge.com', 'reuters.com', 'apnews.com'
+  'theverge.com', 'reuters.com', 'apnews.com',
+  'dlnews.com', 'coingape.com', 'afp.com', 'pbs.org', 'kyivindependent.com',
+  'thenationalnews.com', 'timesofisrael.com', 'nhk.or.jp', 'japantimes.co.jp',
+  'koreaherald.com', 'allafrica.com', 'dailymaverick.co.za', 'batimes.com.ar',
+  'earthquake.usgs.gov'
 ];
 
 function isAllowedUrl(inputUrl: string): boolean {
@@ -238,6 +242,159 @@ function apiNewsPlugin() {
           }));
         } catch (err: any) {
           res.end(JSON.stringify({ ok: false, error: err?.message || 'Extract failed' }));
+        }
+      });
+
+      // Local dev middleware for /api/market
+      const DEV_MARKET_SPECS = {
+        crypto: [
+          { key: 'BTC', name: 'Bitcoin', quote: 'BTC-USD', digits: 2, thousands: true },
+          { key: 'ETH', name: 'Ethereum', quote: 'ETH-USD', digits: 2, thousands: true },
+          { key: 'SOL', name: 'Solana', quote: 'SOL-USD', digits: 2 },
+          { key: 'XRP', name: 'XRP', quote: 'XRP-USD', digits: 4 },
+          { key: 'DOGE', name: 'Dogecoin', quote: 'DOGE-USD', digits: 4 },
+          { key: 'BNB', name: 'BNB', quote: 'BNB-USD', digits: 2 },
+          { key: 'ADA', name: 'Cardano', quote: 'ADA-USD', digits: 4 },
+          { key: 'AVAX', name: 'Avalanche', quote: 'AVAX-USD', digits: 2 },
+          { key: 'LINK', name: 'Chainlink', quote: 'LINK-USD', digits: 2 },
+          { key: 'NEAR', name: 'NEAR Protocol', quote: 'NEAR-USD', digits: 2 },
+        ],
+        commodities: [
+          { key: 'OIL_CRUDE', quote: 'CL=F', digits: 2 },
+          { key: 'OIL_BRENT', quote: 'BZ=F', digits: 2 },
+          { key: 'GOLD', quote: 'GC=F', digits: 2, thousands: true },
+          { key: 'SILVER', quote: 'SI=F', digits: 2 },
+          { key: 'NAT_GAS', quote: 'NG=F', digits: 3 },
+          { key: 'COPPER', quote: 'HG=F', digits: 3 },
+          { key: 'URANIUM', quote: 'URA', digits: 2 },
+        ],
+        stocks: [
+          { key: 'SPY', label: 'S&P 500', quote: 'SPY' },
+          { key: 'QQQ', label: 'NASDAQ 100', quote: 'QQQ' },
+          { key: 'DIA', label: 'DOW JONES', quote: 'DIA' },
+          { key: 'IWM', label: 'RUSSELL 2000', quote: 'IWM' },
+          { key: 'EWU', label: 'FTSE 100', quote: 'EWU' },
+          { key: 'EWG', label: 'DAX 40', quote: 'EWG' },
+          { key: 'FEZ', label: 'EURO STOXX 50', quote: 'FEZ' },
+          { key: 'EWJ', label: 'NIKKEI 225', quote: 'EWJ' },
+          { key: 'NVDA', label: 'NVIDIA', quote: 'NVDA' },
+          { key: 'AAPL', label: 'APPLE', quote: 'AAPL' },
+          { key: 'MSFT', label: 'MICROSOFT', quote: 'MSFT' },
+          { key: 'AMZN', label: 'AMAZON', quote: 'AMZN' },
+          { key: 'GOOGL', label: 'ALPHABET', quote: 'GOOGL' },
+          { key: 'TSLA', label: 'TESLA', quote: 'TSLA' },
+          { key: 'META', label: 'META', quote: 'META' },
+        ],
+      };
+      const DEV_CG_IDS: Record<string, string> = {
+        'BTC-USD': 'bitcoin', 'ETH-USD': 'ethereum', 'SOL-USD': 'solana', 'XRP-USD': 'ripple',
+        'DOGE-USD': 'dogecoin', 'BNB-USD': 'binancecoin', 'ADA-USD': 'cardano',
+        'AVAX-USD': 'avalanche-2', 'LINK-USD': 'chainlink', 'NEAR-USD': 'near',
+      };
+      const DEV_MARKET_SYMBOLS = Array.from(new Set([
+        ...DEV_MARKET_SPECS.crypto, ...DEV_MARKET_SPECS.commodities, ...DEV_MARKET_SPECS.stocks,
+      ].map(s => s.quote)));
+      let devMarketCache: { data: any; timestamp: number } = { data: null, timestamp: 0 };
+      let devLastGoodMarket: { data: any; timestamp: number } = { data: null, timestamp: 0 };
+
+      server.middlewares.use('/api/market', async (req: any, res: any) => {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        try {
+          const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost:4000'}`);
+          const isBypass = urlObj.searchParams.get('nocache') === '1' || !!urlObj.searchParams.get('_t');
+          const now = Date.now();
+          if (!isBypass && devMarketCache.data && now - devMarketCache.timestamp < 30000) {
+            res.end(JSON.stringify(devMarketCache.data));
+            return;
+          }
+          const results: Record<string, { price: number; change: number }> = {};
+          await Promise.all(
+            DEV_MARKET_SYMBOLS.map(async (sym) => {
+              for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
+                try {
+                  const r = await fetch(
+                    `https://${host}/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1d`,
+                    { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }, signal: AbortSignal.timeout(4000) }
+                  );
+                  if (!r.ok) continue;
+                  const json: any = await r.json();
+                  const meta = json.chart?.result?.[0]?.meta;
+                  if (meta && typeof meta.regularMarketPrice === 'number' && Number.isFinite(meta.regularMarketPrice) && meta.regularMarketPrice > 0) {
+                    const price = meta.regularMarketPrice;
+                    const prev = meta.chartPreviousClose || meta.previousClose || price;
+                    results[sym] = { price, change: prev ? ((price - prev) / prev) * 100 : 0 };
+                    break;
+                  }
+                } catch {}
+              }
+            })
+          );
+          const missingCrypto = DEV_MARKET_SPECS.crypto.filter(c => !results[c.quote] && DEV_CG_IDS[c.quote]);
+          if (missingCrypto.length > 0) {
+            try {
+              const ids = missingCrypto.map(c => DEV_CG_IDS[c.quote]).join(',');
+              const cgRes = await fetch(
+                `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=usd&include_24hr_change=true`,
+                { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }, signal: AbortSignal.timeout(4000) }
+              );
+              if (cgRes.ok) {
+                const cg: any = await cgRes.json();
+                for (const spec of missingCrypto) {
+                  const entry = cg?.[DEV_CG_IDS[spec.quote]];
+                  if (entry && typeof entry.usd === 'number' && Number.isFinite(entry.usd) && entry.usd > 0) {
+                    results[spec.quote] = {
+                      price: entry.usd,
+                      change: typeof entry.usd_24h_change === 'number' && Number.isFinite(entry.usd_24h_change) ? entry.usd_24h_change : 0,
+                    };
+                  }
+                }
+              }
+            } catch {}
+          }
+          const missing: string[] = [];
+          let okCount = 0;
+          const buildGroup = (specs: any[]) => {
+            const out: Record<string, any> = {};
+            for (const spec of specs) {
+              const q = results[spec.quote];
+              if (!q || !Number.isFinite(q.price) || q.price <= 0) {
+                missing.push(spec.quote);
+                continue;
+              }
+              okCount += 1;
+              const digits = spec.digits ?? 2;
+              out[spec.key] = {
+                symbol: spec.label ?? spec.key,
+                ...(spec.name ? { name: spec.name } : {}),
+                price: q.price,
+                change24h: Number.isFinite(q.change) ? Number(q.change.toFixed(2)) : 0,
+                formatted: spec.thousands
+                  ? `$${q.price.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
+                  : `$${q.price.toFixed(digits)}`,
+              };
+            }
+            return out;
+          };
+          const crypto = buildGroup(DEV_MARKET_SPECS.crypto);
+          const commodities = buildGroup(DEV_MARKET_SPECS.commodities);
+          const stocks = buildGroup(DEV_MARKET_SPECS.stocks);
+          const payload = { asOf: new Date().toISOString(), delayed: true, okCount, missing, crypto, commodities, stocks };
+          const fetchedAt = Date.now();
+          let responsePayload: any = payload;
+          if (okCount > 0) {
+            devLastGoodMarket = { data: payload, timestamp: fetchedAt };
+            devMarketCache = { data: payload, timestamp: fetchedAt };
+          } else if (devLastGoodMarket.data && fetchedAt - devLastGoodMarket.timestamp < 15 * 60 * 1000) {
+            responsePayload = { ...devLastGoodMarket.data, stale: true };
+            devMarketCache = { data: responsePayload, timestamp: fetchedAt };
+          } else {
+            devMarketCache = { data: payload, timestamp: fetchedAt };
+          }
+          res.end(JSON.stringify(responsePayload));
+        } catch (err: any) {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ error: err?.message || 'Failed to fetch market data' }));
         }
       });
     }

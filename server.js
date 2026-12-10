@@ -20,7 +20,11 @@ const ALLOWED_FEED_DOMAINS = [
   'channelnewsasia.com', 'africanews.com', 'rte.ie', 'euronews.com', 'scmp.com',
   'middleeasteye.net', 'mercopress.com', 'thehindu.com', 'cnbc.com', 'politico.com',
   'nasa.gov', 'space.com', 'phys.org', 'sciencedaily.com', 'arstechnica.com',
-  'theverge.com', 'reuters.com', 'apnews.com'
+  'theverge.com', 'reuters.com', 'apnews.com',
+  'dlnews.com', 'coingape.com', 'afp.com', 'pbs.org', 'kyivindependent.com',
+  'thenationalnews.com', 'timesofisrael.com', 'nhk.or.jp', 'japantimes.co.jp',
+  'koreaherald.com', 'allafrica.com', 'dailymaverick.co.za', 'batimes.com.ar',
+  'earthquake.usgs.gov'
 ];
 
 function isAllowedUrl(inputUrl) {
@@ -353,7 +357,7 @@ const MARKET_SPECS = {
     { key: 'SILVER', quote: 'SI=F', digits: 2 },
     { key: 'NAT_GAS', quote: 'NG=F', digits: 3 },
     { key: 'COPPER', quote: 'HG=F', digits: 3 },
-    { key: 'URANIUM', quote: 'UX=F', digits: 2 }
+    { key: 'URANIUM', quote: 'URA', digits: 2 }
   ],
   stocks: [
     { key: 'SPY', label: 'S&P 500' },
@@ -428,31 +432,96 @@ function buildMarketPayload(results) {
   };
 }
 
-async function fetchMarketQuotes() {
-  const results = {};
-  await Promise.all(MARKET_SYMBOLS.map(async (sym) => {
+const COINGECKO_CRYPTO_IDS = {
+  'BTC-USD': 'bitcoin',
+  'ETH-USD': 'ethereum',
+  'SOL-USD': 'solana',
+  'XRP-USD': 'ripple',
+  'DOGE-USD': 'dogecoin',
+  'BNB-USD': 'binancecoin',
+  'ADA-USD': 'cardano',
+  'AVAX-USD': 'avalanche-2',
+  'LINK-USD': 'chainlink',
+  'NEAR-USD': 'near',
+};
+
+const MARKET_STALE_MAX_AGE_MS = 15 * 60 * 1000;
+let lastGoodMarketCache = { data: null, timestamp: 0 };
+
+async function fetchYahooChartQuote(sym) {
+  const hosts = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
+  for (const host of hosts) {
     try {
-      const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1d`, {
+      const r = await fetch(`https://${host}/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1d`, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
         },
-        signal: AbortSignal.timeout(4500)
+        signal: AbortSignal.timeout(4000)
       });
-      if (!r.ok) return;
+      if (!r.ok) continue;
       const json = await r.json();
       const meta = json.chart && json.chart.result && json.chart.result[0] ? json.chart.result[0].meta : null;
-      if (meta && typeof meta.regularMarketPrice === 'number') {
+      if (meta && typeof meta.regularMarketPrice === 'number' && Number.isFinite(meta.regularMarketPrice) && meta.regularMarketPrice > 0) {
         const price = meta.regularMarketPrice;
         const prev = meta.chartPreviousClose || meta.previousClose || price;
-        results[sym] = { price, change: prev ? ((price - prev) / prev) * 100 : 0 };
+        return { price, change: prev ? ((price - prev) / prev) * 100 : 0 };
       }
     } catch (e) {
-      // Symbol omitted from the payload rather than filled with a made-up price.
+      // Try secondary host
     }
+  }
+  return null;
+}
+
+async function fetchMarketQuotes() {
+  const results = {};
+  await Promise.all(MARKET_SYMBOLS.map(async (sym) => {
+    const q = await fetchYahooChartQuote(sym);
+    if (q) results[sym] = q;
   }));
 
+  // CoinGecko fallback for any crypto symbols Yahoo throttled
+  const missingCrypto = MARKET_SPECS.crypto.filter(c => !results[c.quote] && COINGECKO_CRYPTO_IDS[c.quote]);
+  if (missingCrypto.length > 0) {
+    try {
+      const ids = missingCrypto.map(c => COINGECKO_CRYPTO_IDS[c.quote]).join(',');
+      const cgRes = await fetch(
+        `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=usd&include_24hr_change=true`,
+        {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+          signal: AbortSignal.timeout(4000)
+        }
+      );
+      if (cgRes.ok) {
+        const cg = await cgRes.json();
+        for (const spec of missingCrypto) {
+          const entry = cg && cg[COINGECKO_CRYPTO_IDS[spec.quote]];
+          if (entry && typeof entry.usd === 'number' && Number.isFinite(entry.usd) && entry.usd > 0) {
+            const change = typeof entry.usd_24h_change === 'number' && Number.isFinite(entry.usd_24h_change)
+              ? entry.usd_24h_change
+              : 0;
+            results[spec.quote] = { price: entry.usd, change };
+          }
+        }
+      }
+    } catch (e) {
+      // Leave omitted rather than inventing prices.
+    }
+  }
+
   const payload = buildMarketPayload(results);
-  marketCache = { data: payload, timestamp: Date.now() };
+  const fetchedAt = Date.now();
+  if (payload.okCount > 0) {
+    lastGoodMarketCache = { data: payload, timestamp: fetchedAt };
+    marketCache = { data: payload, timestamp: fetchedAt };
+    return payload;
+  }
+  if (lastGoodMarketCache.data && (fetchedAt - lastGoodMarketCache.timestamp < MARKET_STALE_MAX_AGE_MS)) {
+    const stalePayload = { ...lastGoodMarketCache.data, stale: true };
+    marketCache = { data: stalePayload, timestamp: fetchedAt };
+    return stalePayload;
+  }
+  marketCache = { data: payload, timestamp: fetchedAt };
   return payload;
 }
 

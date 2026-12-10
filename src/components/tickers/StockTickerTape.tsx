@@ -72,7 +72,9 @@ export const StockTickerTape = memo(function StockTickerTape({
         return {
           ...item,
           price: match.price ?? item.price,
-          change24h: match.change24h ?? item.change24h,
+          change24h: Number.isFinite(match.change24h)
+            ? match.change24h
+            : (item.price > 0 && Number.isFinite(item.change24h) ? item.change24h : Number.NaN),
           formatted: match.formatted ?? item.formatted
         };
       });
@@ -118,8 +120,9 @@ export const StockTickerTape = memo(function StockTickerTape({
     <div key={copyKey} className="flex items-center shrink-0">
       {quotes.map((q) => {
         const hasQuote = q.price > 0;
-        const isUp = q.change24h >= 0;
-        const isBigMover = hasQuote && Math.abs(q.change24h) >= 2;
+        const hasChange = hasQuote && Number.isFinite(q.change24h);
+        const isUp = hasChange && q.change24h >= 0;
+        const isBigMover = hasQuote && hasChange && Math.abs(q.change24h) >= 2;
         const filterSym = getFilterSymbol(q);
         const isSelected = cleanActive === filterSym.toLowerCase();
         return (
@@ -165,7 +168,7 @@ export const StockTickerTape = memo(function StockTickerTape({
             <span className={`font-mono text-[11px] font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
               {hasQuote ? q.formatted : '—'}
             </span>
-            {hasQuote && (
+            {hasQuote && hasChange && (
               <span
                 className={`font-mono text-[11px] font-bold flex items-center gap-0.5 ${
                   isUp ? 'text-emerald-400' : 'text-rose-500'

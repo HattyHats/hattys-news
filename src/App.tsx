@@ -128,6 +128,7 @@ import { MobileTabBar } from './components/layout/MobileTabBar';
 import {
   FrontPageHero,
   FRONT_PAGE_STORY_COUNT,
+  FRONT_PAGE_MIN_STORY_COUNT,
   FRONT_PAGE_LATEST_OFFSET,
   FRONT_PAGE_MORE_OFFSET,
   FRONT_PAGE_BAND_OFFSET,
@@ -493,7 +494,7 @@ export default function App() {
 
   useEffect(() => {
     if (!showFullBrief) return;
-    document.getElementById('full-brief')?.scrollIntoView({ behavior: 'auto', block: 'start' });
+    document.getElementById('full-brief')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [showFullBrief]);
 
   const toggleBrief = () => {
@@ -784,12 +785,15 @@ export default function App() {
       let changed = false;
       const next = { ...prev };
       for (const [sym, data] of Object.entries(updates)) {
+        if (!Number.isFinite(data.price) || data.price <= 0) continue;
         const cur = prev[sym];
-        // A tick without a real 24h change must never replace a known change with 0.
-        // If we have no prior quote either, wait for a source that knows the change.
-        if (!cur && typeof data.change !== 'number') continue;
-        const nextChange = typeof data.change === 'number' ? data.change : (cur?.change24h ?? 0);
-        if (!cur || cur.price !== data.price || cur.change24h !== nextChange) {
+        // A tick without a real 24h change must never invent 0.00%. Preserve any known
+        // change, or store NaN (UI components omit the % badge when change24h is non-finite).
+        const hasIncomingChange = typeof data.change === 'number' && Number.isFinite(data.change);
+        const nextChange = hasIncomingChange
+          ? (data.change as number)
+          : (cur && Number.isFinite(cur.change24h) ? cur.change24h : Number.NaN);
+        if (!cur || cur.price !== data.price || !Object.is(cur.change24h, nextChange)) {
           changed = true;
           next[sym] = { price: data.price, change24h: nextChange, formatted: data.formatted };
         }
@@ -1905,15 +1909,15 @@ export default function App() {
     return filtered.slice(0, displayLimit);
   }, [filtered, displayLimit]);
 
-  // The newspaper front page owns the unfiltered grid view. It needs enough
-  // stories to fill the lead, latest rail, more cards and section band.
+  // The newspaper front page owns the unfiltered grid view once the first
+  // progressive batch arrives (>= 5 stories), preventing a grid-to-hero layout jump.
   const showFrontPageHero =
     !(loading && articles.length === 0) &&
     viewMode === 'grid' &&
     filter === 'all' &&
     activeRegion === 'all' &&
     !query &&
-    visibleArticles.length >= FRONT_PAGE_STORY_COUNT;
+    visibleArticles.length >= FRONT_PAGE_MIN_STORY_COUNT;
 
   // Feature 9: Sync real cross-user Community Pulse tallies for visible articles
   const visiblePulseKey = useMemo(
@@ -2226,7 +2230,7 @@ export default function App() {
 
   const morningBriefPanel = (
     <MorningBrief
-      showBrief={showBrief}
+      showBrief={showFrontPageHero ? showFullBrief : showBrief}
       morningBriefStories={morningBriefStories}
       mode={mode}
       isDark={isDark}
@@ -2247,7 +2251,7 @@ export default function App() {
         setFilter(prev => (prev === 'catchup' ? 'all' : 'catchup'));
       }}
       onMarkCaughtUp={handleMarkCaughtUp}
-      onToggleBrief={toggleBrief}
+      onToggleBrief={showFrontPageHero ? () => setShowFullBrief(false) : toggleBrief}
       onToggleSave={toggleSaveArticle}
       onOpenPerspective={handleOpenPerspective}
       onOpenArticle={handleOpenReader}
@@ -2490,7 +2494,7 @@ export default function App() {
           radarTermsCount={radarTerms.length}
           savedArticles={modeSavedArticles}
           readHistoryCount={modeReadHistory.length}
-          showBrief={showBrief}
+          showBrief={showFrontPageHero ? showFullBrief : showBrief}
           signalOnly={signalOnly}
           hiddenFluffCount={hiddenFluffCount}
           groupDuplicates={groupDuplicates}
@@ -2500,7 +2504,7 @@ export default function App() {
           onSetFilter={handleSetFilter}
           onSetRegion={setActiveRegion}
           onSelectTrendingTopic={handleTickerSelectSymbol}
-          onToggleBrief={toggleBrief}
+          onToggleBrief={showFrontPageHero ? () => setShowFullBrief(prev => !prev) : toggleBrief}
           onToggleViewMode={toggleViewMode}
           onToggleSignalOnly={toggleSignalOnly}
           onToggleGroupDuplicates={toggleGroupDuplicates}
@@ -2777,20 +2781,23 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* 60-Second Morning Brief (moves below the newspaper front page on the default view) */}
-        {!showFrontPageHero && morningBriefPanel}
+        {/* 60-Second Morning Brief & 24h Market Call (always opens directly under toolbar when toggled) */}
+        {(!showFrontPageHero || showFullBrief) && (
+          <div id="full-brief" className="scroll-mt-24">
+            {morningBriefPanel}
+          </div>
+        )}
 
         {/* Quiet, Clean Status Utility Bar (Deduplicates Streak & Caught Up when already shown inside open 60s Brief) */}
         {(() => {
           const briefIsVisibleNow =
-            showBrief &&
+            (showFrontPageHero ? showFullBrief : showBrief) &&
             morningBriefStories.length > 0 &&
             filter !== 'saved' &&
             filter !== 'history' &&
             filter !== 'radar' &&
             filter !== 'catchup' &&
-            !query &&
-            (!showFrontPageHero || showFullBrief);
+            !query;
 
           return (
             <div className="flex items-center justify-between text-xs font-mono text-[var(--ink-muted)] mb-3 px-1 flex-wrap gap-2">
@@ -3062,7 +3069,7 @@ export default function App() {
                     moreArticles={visibleArticles.slice(FRONT_PAGE_MORE_OFFSET, FRONT_PAGE_BAND_OFFSET)}
                     bandArticles={visibleArticles.slice(FRONT_PAGE_BAND_OFFSET, FRONT_PAGE_STORY_COUNT)}
                     briefStories={morningBriefStories.map(item => item.article)}
-                    showBrief={showBrief}
+                    showBrief={true}
                     showFullBrief={showFullBrief}
                     onToggleFullBrief={() => setShowFullBrief(prev => !prev)}
                     mode={mode}
@@ -3083,11 +3090,6 @@ export default function App() {
                     onOpenPerspective={handleOpenPerspective}
                     onSetQuery={setQuery}
                   />
-                  {showBrief && showFullBrief && (
-                    <div id="full-brief" className="mb-5 mt-1 scroll-mt-24">
-                      {morningBriefPanel}
-                    </div>
-                  )}
                 </>
               )}
 
@@ -3127,8 +3129,8 @@ export default function App() {
                           : 'NO READ STORIES MATCH'
                         : filter === 'radar'
                           ? radarTerms.length === 0
-                            ? 'YOUR RADAR IS EMPTY'
-                            : 'NO RADAR MATCHES'
+                            ? 'MY DESK IS EMPTY'
+                            : 'NO MY DESK MATCHES'
                           : 'NO MATCHING DISPATCHES'}
                   </h2>
                   <p className="text-[var(--ink-muted)] max-w-md mx-auto my-3 text-sm">
@@ -3323,8 +3325,8 @@ export default function App() {
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             className={`fixed left-1/2 -translate-x-1/2 z-50 pointer-events-none max-w-md px-4 w-full ${
               audioPlayer.isActive
-                ? 'bottom-[calc(var(--bottom-shell-h,78px)+84px)]'
-                : 'bottom-[calc(var(--bottom-shell-h,78px)+26px)]'
+                ? 'bottom-[calc(var(--bottom-shell-h,56px)+84px)]'
+                : 'bottom-[calc(var(--bottom-shell-h,56px)+26px)]'
             }`}
           >
             <div className="px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-[var(--surface-solid)]/95 text-emerald-500 dark:text-emerald-400 font-mono text-xs shadow-2xl backdrop-blur-md flex items-center gap-2 text-center justify-center">
@@ -3335,12 +3337,12 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Bottom Fixed Shell: market ticker above the mobile tab bar, which owns the bottom edge */}
+      {/* Bottom Fixed Shell: desktop ticker strip (lg+) and mobile bottom tab bar (<lg) */}
       <div id="bottom-shell" ref={bottomShellRef} className="fixed bottom-0 left-0 right-0 z-70">
-        {/* Fixed Ticker Strip: self-hosted marquee in both modes (tap an asset to filter the feed) */}
+        {/* Desktop-Only Fixed Ticker Strip: hidden on mobile/tablet (<lg) where top ticker + MobileTabBar own the chrome */}
         <div 
           id="tickers" 
-          className={`border-t border-[var(--border)] shadow-2xl overflow-hidden lg:pb-[env(safe-area-inset-bottom,0px)] transition-colors duration-300 ${
+          className={`hidden lg:block border-t border-[var(--border)] shadow-2xl overflow-hidden lg:pb-[env(safe-area-inset-bottom,0px)] transition-colors duration-300 ${
             isDark || mode === 'crypto' ? 'bg-[#060608]' : 'bg-[#ffffff]'
           }`}
         >

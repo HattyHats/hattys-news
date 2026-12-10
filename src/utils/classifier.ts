@@ -87,7 +87,7 @@ export function detectAssetsInArticle(
         type: def.type,
         color: def.color,
         price: q?.price,
-        change24h: q?.change24h,
+        change24h: typeof q?.change24h === 'number' && Number.isFinite(q.change24h) ? q.change24h : undefined,
         formatted: q?.formatted,
       });
 

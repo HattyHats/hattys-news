@@ -99,7 +99,7 @@ export const LiveTicker = memo(function LiveTicker({
     let cancelled = false;
     const fetchInitial = async () => {
       try {
-        const cgRes = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,dogecoin,ripple,near,cardano&vs_currencies=usd&include_24hr_change=true');
+        const cgRes = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,dogecoin,ripple,near,cardano,binancecoin,avalanche-2,chainlink&vs_currencies=usd&include_24hr_change=true');
         if (cgRes.ok && !cancelled) {
           const cg = await cgRes.json();
           // `usd_24h_change` can be missing while `usd` is present. Missing means
@@ -114,6 +114,12 @@ export const LiveTicker = memo(function LiveTicker({
             'XRP-USD': { price: num(cg.ripple?.usd), change: num(cg.ripple?.usd_24h_change) },
             'NEAR-USD': { price: num(cg.near?.usd), change: num(cg.near?.usd_24h_change) },
             'ADA-USD': { price: num(cg.cardano?.usd), change: num(cg.cardano?.usd_24h_change) },
+          };
+
+          const extraTapeMap: Record<string, { price?: number; change?: number }> = {
+            BNB: { price: num(cg.binancecoin?.usd), change: num(cg.binancecoin?.usd_24h_change) },
+            AVAX: { price: num(cg['avalanche-2']?.usd), change: num(cg['avalanche-2']?.usd_24h_change) },
+            LINK: { price: num(cg.chainlink?.usd), change: num(cg.chainlink?.usd_24h_change) },
           };
 
           const parentUpdates: Record<string, { price: number; change?: number; formatted: string }> = {};
@@ -135,6 +141,13 @@ export const LiveTicker = memo(function LiveTicker({
             }
             return next;
           });
+          for (const [sym, val] of Object.entries(extraTapeMap)) {
+            if (!val.price) continue;
+            const formatted = formatCryptoPrice(val.price);
+            parentUpdates[sym] = typeof val.change === 'number'
+              ? { price: val.price, change: val.change, formatted }
+              : { price: val.price, formatted };
+          }
           if (Object.keys(parentUpdates).length > 0 && !cancelled) {
             onBatchRef.current?.(parentUpdates);
           }
@@ -294,19 +307,29 @@ export const LiveTicker = memo(function LiveTicker({
       }
     }, 1500);
 
-    // Push consolidated quote updates up to parent App every 12s to avoid global card grid churn
-    const parentInterval = window.setInterval(() => {
+    // Flush the very first WS batch quickly (1.5s) so bottom tape & Markets rail
+    // don't stay blank on "—", then throttle parent updates every 6s to avoid churn.
+    let hasFlushedParentOnce = false;
+    const flushParentBatch = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       const batch = parentPendingRef.current;
       if (Object.keys(batch).length === 0) return;
       parentPendingRef.current = {};
+      hasFlushedParentOnce = true;
       onBatchRef.current?.(batch);
-    }, 12000);
+    };
+
+    const initialParentTimer = window.setTimeout(() => {
+      if (!hasFlushedParentOnce) flushParentBatch();
+    }, 1500);
+
+    const parentInterval = window.setInterval(flushParentBatch, 6000);
 
     return () => {
       isDisposed = true;
       if (reconnectTimeout !== null) window.clearTimeout(reconnectTimeout);
       if (flashResetTimerRef.current !== null) window.clearTimeout(flashResetTimerRef.current);
+      window.clearTimeout(initialParentTimer);
       window.clearInterval(uiInterval);
       window.clearInterval(parentInterval);
       if (ws) {

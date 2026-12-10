@@ -100,7 +100,7 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
       const updated = { ...prev };
       for (const [k, item] of Object.entries(prev) as [string, CommodityItem][]) {
         const q = marketQuotes[k] || marketQuotes[item.ticker] || marketQuotes[item.symbol];
-        if (q && (baseCommoditiesRef.current[k]?.price !== q.price || baseCommoditiesRef.current[k]?.change24h !== q.change24h)) {
+        if (q && (baseCommoditiesRef.current[k]?.price !== q.price || !Object.is(baseCommoditiesRef.current[k]?.change24h, q.change24h))) {
           changed = true;
           baseCommoditiesRef.current[k] = { price: q.price, change24h: q.change24h };
           updated[k] = {
@@ -119,7 +119,7 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
       const updated = { ...prev };
       for (const [k, item] of Object.entries(prev) as [string, CommodityItem][]) {
         const q = marketQuotes[k] || marketQuotes[item.ticker] || marketQuotes[item.symbol];
-        if (q && (baseStocksRef.current[k]?.price !== q.price || baseStocksRef.current[k]?.change24h !== q.change24h)) {
+        if (q && (baseStocksRef.current[k]?.price !== q.price || !Object.is(baseStocksRef.current[k]?.change24h, q.change24h))) {
           changed = true;
           baseStocksRef.current[k] = { price: q.price, change24h: q.change24h };
           updated[k] = {
@@ -177,8 +177,9 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
           const cleanActive = activeQuery.trim().replace(/^\$/, '').toLowerCase();
           const isSelected = cleanActive === filterSym.toLowerCase();
           const hasQuote = item.price > 0;
-          const isUp = item.change24h >= 0;
-          const isBigMover = hasQuote && Math.abs(item.change24h) >= 2;
+          const hasChange = hasQuote && Number.isFinite(item.change24h);
+          const isUp = hasChange && item.change24h >= 0;
+          const isBigMover = hasQuote && hasChange && Math.abs(item.change24h) >= 2;
           return (
             <button
               type="button"
@@ -218,7 +219,7 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
               )}
               <span className={`font-bold text-[11px] ${isSelected ? 'text-[var(--accent)]' : 'text-[var(--ink-muted)]'}`}>{item.symbol}</span>
               <span className="font-semibold text-[var(--ink)] tracking-tight">{hasQuote ? item.formatted : '—'}</span>
-              {hasQuote && (
+              {hasQuote && hasChange && (
                 <span className={`text-[10px] font-bold flex items-center gap-0.5 ${
                   isUp ? 'text-emerald-500 dark:text-green-400' : 'text-rose-500 dark:text-red-400'
                 }`}>

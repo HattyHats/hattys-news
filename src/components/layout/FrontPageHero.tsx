@@ -19,6 +19,7 @@ import { TerminalAudioPlayer } from '../../hooks/useTerminalAudioPlayer';
 import { buildBriefTracks, getBriefQueueLabel } from '../../utils/brief';
 
 export const FRONT_PAGE_STORY_COUNT = 13;
+export const FRONT_PAGE_MIN_STORY_COUNT = 5;
 export const FRONT_PAGE_LATEST_OFFSET = 1;
 export const FRONT_PAGE_MORE_OFFSET = 7;
 export const FRONT_PAGE_BAND_OFFSET = 10;
@@ -459,7 +460,8 @@ export function FrontPageHero({
               {MARKET_ROWS.map(row => {
                 const quote = marketQuotes[row.key];
                 const live = isLiveQuote(quote);
-                const isUp = live && quote ? quote.change24h >= 0 : false;
+                const hasChange = live && quote && Number.isFinite(quote.change24h);
+                const isUp = hasChange && quote ? quote.change24h >= 0 : false;
                 return (
                   <div
                     key={row.key}
@@ -474,10 +476,10 @@ export function FrontPageHero({
                     <span className="text-[9.5px] text-[var(--ink)]">{live && quote ? quote.formatted : '—'}</span>
                     <span
                       className={`w-12 text-right text-[8.5px] ${
-                        live ? (isUp ? 'text-emerald-400' : 'text-rose-400') : 'text-[var(--ink-muted)]'
+                        hasChange ? (isUp ? 'text-emerald-400' : 'text-rose-400') : 'text-[var(--ink-muted)]'
                       }`}
                     >
-                      {live && quote
+                      {hasChange && quote
                         ? `${isUp ? '▲' : '▼'}${Math.abs(quote.change24h).toFixed(2)}%`
                         : '—'}
                     </span>
