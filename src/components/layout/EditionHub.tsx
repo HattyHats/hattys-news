@@ -1,5 +1,5 @@
 import {useMemo,useState,useEffect,lazy,Suspense} from 'react'
-import {ArrowLeft,Star,ChevronRight,X} from 'lucide-react'
+import {ArrowLeft,Star,ChevronRight,X,ExternalLink} from 'lucide-react'
 import {catalog,questions} from '../../utils/lessons'
 import {sourceStats,watchSymbols,hubPath} from '../../utils/editionHub'
 import {watchPrices,marketStatus,coins,type Board} from '../../utils/marketStream'
@@ -11,6 +11,11 @@ import type {Alerts} from './PriceAlerts'
 const Chart=lazy(()=>import('./PriceHistory').then(m=>({default:m.PriceHistory})))
 const symbols=Object.keys(coins)
 const names=new Map(ASSET_DEFINITIONS.map(a=>[a.symbol,a.name]))
+const coinJourneys: Readonly<Partial<Record<string, {id:string;name:string;lesson:string;lessonLabel:string}>>> = {
+  ADA: {id:'cardano',name:'Cardano',lesson:'https://www.publish0x.com/beginning-crypto/the-slow-nerdy-world-changing-blockchain-that-might-actually-xzrqxdg',lessonLabel:'Learn about Cardano'},
+  BTC: {id:'bitcoin',name:'Bitcoin',lesson:'https://www.bulbapp.io/p/40bbffad-32b6-48ed-ab31-84711fdb6fda/a-deep-dive-into-the-architecture-and-impact-ofbitcoin',lessonLabel:'How Bitcoin works'},
+  SOL: {id:'solana',name:'Solana',lesson:'https://www.publish0x.com/beginning-crypto/bulb-blogging-meets-blockchain-xzqjvdd',lessonLabel:'See Solana in action: BULB'},
+}
 type Props={view:string,navigate:(view:string)=>void,articles:Article[],onRead:(a:Article)=>void,
   alerts:Alerts,pass:()=>void,pinned:string[],pin:(s:string)=>void}
 function useList(key:string,allowed:string[]){
@@ -76,6 +81,7 @@ function Markets({view,navigate,articles,onRead,alerts}:Props){
   useEffect(()=>{const off=watchPrices(quotes);const timer=setInterval(()=>tick(Date.now()),5000);return ()=>{off();clearInterval(timer)}},[])
   const {list,save,failed}=useList('hattys_market_stars_v1',symbols)
   const coin=view.split(':')[1]
+  const journey=Object.prototype.hasOwnProperty.call(coinJourneys,coin)?coinJourneys[coin]:undefined
   const toggle=(s:string)=>save(list.includes(s)?list.filter(x=>x!==s):[...list,s])
   const rows=coin?[coin]:only?list:[...list,...symbols.filter(s=>!list.includes(s))]
   const matches=useMemo(()=>coin?articles.filter(a=>matchesSingleRadarTerm(a,coin)):[],[coin,articles])
@@ -98,6 +104,12 @@ function Markets({view,navigate,articles,onRead,alerts}:Props){
         </a>
       </div>
     })}</div>
+    {journey&&<nav aria-label={'Explore '+journey.name} className="mt-3 flex flex-wrap gap-2">
+      <a className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm font-semibold text-[var(--ink)] hover:border-[var(--highlight)]"
+        href={'https://token-tokens.org/?coin='+journey.id+'&tab=chart'}>Explore the {coin} chart <ExternalLink className="ml-1.5" size={13} aria-hidden="true"/></a>
+      <a className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-sm font-semibold text-[var(--ink)] hover:border-[var(--highlight)]"
+        href={journey.lesson}>{journey.lessonLabel} <ExternalLink className="ml-1.5" size={13} aria-hidden="true"/></a>
+    </nav>}
     {coin&&<><h3>{coin} in the news</h3><Reports items={matches} onRead={onRead}/>
       <h3>Price history &amp; alerts</h3><Suspense fallback={<p>Loading chart…</p>}><Chart fixed key={coin} terms={[coin]} alerts={alerts} articles={articles} onRead={onRead}/></Suspense></>}
   </>

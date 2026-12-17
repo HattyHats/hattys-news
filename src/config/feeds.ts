@@ -3,11 +3,11 @@ import { FeedConfig, CategoryConfig, DashboardSettings, WorldRegionConfig, World
 export const OTHER_SITES = [
   { name: 'Learn With Hatty', url: 'https://earnwithhatty.com/' },
   { name: 'Token-Tokens', url: 'https://token-tokens.org/' },
-  { name: 'HattyFocus', url: 'https://hattyfocus.org/' },
+  { name: 'Hatty Focus', url: 'https://hattyfocus.org/' },
   { name: "Hatty's GIF Maker", url: 'https://hattygifmaker.org/' },
   { name: "Hatty's Universe", url: 'https://hattyuniverse.org/' },
-  { name: 'QuickPad', url: 'https://www.quickpad.org/' },
-  { name: 'Local-Cast', url: 'https://www.local-cast.org/' },
+  { name: 'Quick-Pad', url: 'https://quickpad.org/' },
+  { name: 'Local-Cast', url: 'https://local-cast.org/' },
 ];
 
 /* --- CRYPTO CONFIGURATION --- */
