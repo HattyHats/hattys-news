@@ -29,6 +29,7 @@ interface TerminalWireViewProps {
   isDark: boolean;
   savedIds: Set<string>;
   readIds?: Set<string>;
+  renderSavedActions?: (article: Article) => React.ReactNode;
   copiedId: string | null;
   focusedIdx: number | null;
   pulseVotes: Record<string, PulseVote>;
@@ -55,6 +56,7 @@ export const TerminalWireView = memo(function TerminalWireView({
   isDark,
   savedIds,
   readIds,
+  renderSavedActions,
   copiedId,
   focusedIdx,
   pulseVotes,
@@ -347,6 +349,7 @@ export const TerminalWireView = memo(function TerminalWireView({
                 </div>
 
                 {/* In-Feed Sponsored Unit (Affizy Zone 1015) */}
+                {renderSavedActions && <div className="saved-wire-actions">{renderSavedActions(art)}</div>}
                 {idx === wireAdIndex && (
                   <div className="py-4 px-3 bg-black/20 flex flex-col items-center justify-center">
                     <div className="text-[10px] font-mono text-[var(--ink-muted)] mb-1 uppercase tracking-wider flex items-center gap-1.5">

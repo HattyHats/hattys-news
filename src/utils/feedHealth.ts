@@ -3,8 +3,8 @@ import type { Article, AppMode } from '../types';
 export function feedStatus(received: number, total: number, hasStories: boolean, last: number) {
   const time = last ? new Date(last).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
   const counts = received + '/' + total + ' feeds returned stories';
-  if (received) return counts + (time ? ' · Checked ' + time : '');
-  return 'News feeds unavailable' + (hasStories ? ' · Showing previous coverage' : '') +
+  if (received) return counts + (received < total ? ' · Some sources did not return stories' : '') + (time ? ' · Checked ' + time : '');
+  return 'Publisher feeds returned no stories' + (hasStories ? ' · Showing available coverage from cache or flash wires' : '') +
     (time ? ' · Last received ' + time : '');
 }
 
@@ -18,7 +18,32 @@ export function lastFeedTime(mode: AppMode, timestamp?: number) {
 
 export function storyKey(article: Pick<Article, 'src' | 'title' | 'link'>) {
   // Keep independent publishers for comparison, including identical syndicated titles.
-  return article.src + '|' + (article.link && article.link !== '#' ? article.link : article.title.toLowerCase().trim());
+  let link = publisherLink(article.link);
+  if (link) {
+    const url = new URL(link);
+    url.hash = '';
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^utm_/i.test(key) || /^(?:fbclid|gclid|mc_cid|mc_eid)$/i.test(key)) url.searchParams.delete(key);
+    }
+    link = url.href;
+  }
+  return article.src + '|' + (link || article.title.toLowerCase().trim());
+}
+
+export function retainPreviousCoverage(fresh: Article[], previous: Article[], healthyPublishers: Set<string>, limit = 260) {
+  const result = fresh.slice(0, limit);
+  const seen = new Set(result.map(storyKey));
+  const ids = new Set(result.map(article => article.id));
+  for (const article of previous) {
+    if (result.length >= limit) break;
+    if (healthyPublishers.has(article.src)) continue;
+    const key = storyKey(article);
+    if (seen.has(key) || ids.has(article.id)) continue;
+    seen.add(key);
+    ids.add(article.id);
+    result.push(article);
+  }
+  return result;
 }
 
 export function alertCandidate(articles: Article[], key: string, now = Date.now()) {

@@ -69,12 +69,12 @@ function apiNewsPlugin() {
             const urlsList = Array.isArray(parsed)
               ? parsed.filter((u: any) => typeof u === 'string' && isAllowedUrl(u)).slice(0, 10)
               : [];
-            const results: Record<string, { items: any[]; stale?: boolean }> = {};
+            const results: Record<string, { items: any[]; stale?: boolean; fetchedAt?: number }> = {};
             await Promise.allSettled(
               urlsList.map(async (u: string) => {
                 try {
                   const feed = await parser.parseURL(u);
-                  results[u] = { items: Array.isArray(feed.items) ? feed.items.slice(0, 22) : [] };
+                  results[u] = { fetchedAt: Date.now(), items: Array.isArray(feed.items) ? feed.items.slice(0, 22) : [] };
                 } catch {
                   results[u] = { items: [], stale: true };
                 }
@@ -108,6 +108,7 @@ function apiNewsPlugin() {
           res.setHeader('Content-Type', 'application/json');
           res.setHeader('Access-Control-Allow-Origin', '*');
           res.setHeader('Cache-Control', 'public, max-age=120');
+          res.setHeader('X-Feed-Fetched-At', String(Date.now()));
           res.end(JSON.stringify(feed));
         } catch (error: any) {
           res.statusCode = 500;
@@ -308,7 +309,7 @@ function apiNewsPlugin() {
             res.end(JSON.stringify(devMarketCache.data));
             return;
           }
-          const results: Record<string, { price: number; change: number }> = {};
+          const results: Record<string, { price: number; change?: number }> = {};
           await Promise.all(
             DEV_MARKET_SYMBOLS.map(async (sym) => {
               for (const host of ['query1.finance.yahoo.com', 'query2.finance.yahoo.com']) {
@@ -322,8 +323,8 @@ function apiNewsPlugin() {
                   const meta = json.chart?.result?.[0]?.meta;
                   if (meta && typeof meta.regularMarketPrice === 'number' && Number.isFinite(meta.regularMarketPrice) && meta.regularMarketPrice > 0) {
                     const price = meta.regularMarketPrice;
-                    const prev = meta.chartPreviousClose || meta.previousClose || price;
-                    results[sym] = { price, change: prev ? ((price - prev) / prev) * 100 : 0 };
+                    const prev = [meta.chartPreviousClose, meta.previousClose].find(value => typeof value === 'number' && Number.isFinite(value) && value > 0);
+                    results[sym] = { price, change: prev ? ((price - prev) / prev) * 100 : undefined };
                     break;
                   }
                 } catch {}
@@ -345,7 +346,7 @@ function apiNewsPlugin() {
                   if (entry && typeof entry.usd === 'number' && Number.isFinite(entry.usd) && entry.usd > 0) {
                     results[spec.quote] = {
                       price: entry.usd,
-                      change: typeof entry.usd_24h_change === 'number' && Number.isFinite(entry.usd_24h_change) ? entry.usd_24h_change : 0,
+                      change: typeof entry.usd_24h_change === 'number' && Number.isFinite(entry.usd_24h_change) ? entry.usd_24h_change : undefined,
                     };
                   }
                 }
@@ -368,7 +369,7 @@ function apiNewsPlugin() {
                 symbol: spec.label ?? spec.key,
                 ...(spec.name ? { name: spec.name } : {}),
                 price: q.price,
-                change24h: Number.isFinite(q.change) ? Number(q.change.toFixed(2)) : 0,
+                ...(typeof q.change === 'number' && Number.isFinite(q.change) ? { change24h: Number(q.change.toFixed(2)) } : {}),
                 formatted: spec.thousands
                   ? `$${q.price.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
                   : `$${q.price.toFixed(digits)}`,

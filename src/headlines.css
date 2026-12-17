@@ -1,0 +1,67 @@
+/* Headline mode changes presentation only. Keep the existing ad components untouched. */
+#main-feed .edition-head button.press-tools.headline-toggle {
+  white-space: nowrap;
+}
+#main-feed .headline-toggle[aria-pressed="true"] {
+  color: var(--highlight, var(--accent));
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+#main-feed .headline-toggle[aria-pressed="true"]::before {
+  content: "";
+  display: inline-block;
+  margin-inline-end: 0.35rem;
+  height: 0.45rem;
+  width: 0.45rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+#main-feed .headline-toggle:focus-visible {
+  outline: 2px solid var(--highlight, var(--accent));
+  outline-offset: 3px;
+}
+#main-feed[data-headline-mode] .reader-tools > details { display: none; }
+.headline-lead { margin-block: 0.5rem 1rem; }
+.headline-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
+@media (min-width: 760px) {
+  .headline-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+#main-feed .headline-card {
+  min-width: 0;
+  box-shadow: none;
+  border-radius: 0.75rem;
+}
+.headline-card-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.2rem 0.75rem;
+  padding: 0.25rem 0.75rem;
+  background: var(--surface-solid);
+  border-bottom: 1px solid var(--border);
+}
+.headline-card-badges, .headline-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.headline-card-badges { flex-wrap: wrap; }
+#main-feed .headline-card-actions button { opacity: 1; }
+.headline-card-actions button { border-radius: 0.55rem; }
+#main-feed .headline-card .ct {
+  -webkit-line-clamp: unset;
+  min-height: 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(1rem, 0.92rem + 0.45vw, 1.25rem);
+  line-height: 1.25;
+}
+#main-feed .headline-lead .headline-card .ct {
+  font-size: clamp(1.15rem, 1.03rem + 0.8vw, 1.65rem);
+}
+.headline-card-footer { flex-wrap: wrap; }
+@media (max-width: 600px), (pointer: coarse) {
+  .headline-card-actions button { min-width: 44px; min-height: 44px; }
+  .headline-card-footer button, .headline-card-footer a { min-height: 44px; }
+}

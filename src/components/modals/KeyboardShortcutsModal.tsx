@@ -1,7 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Keyboard, Zap } from 'lucide-react';
 import { AppMode } from '../../types';
+import { useReaderDialog } from '../../hooks/useReaderDialog';
 
 interface KeyboardShortcutsModalProps {
   isOpen: boolean;
@@ -40,25 +41,8 @@ export function KeyboardShortcutsModal({
   mode,
   onClose,
 }: KeyboardShortcutsModalProps) {
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    const originalTouchAction = document.body.style.touchAction;
-    document.body.style.overflow = 'hidden';
-    document.body.style.touchAction = 'none';
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = originalOverflow;
-      document.body.style.touchAction = originalTouchAction;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [isOpen]);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useReaderDialog(panelRef, isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -74,6 +58,7 @@ export function KeyboardShortcutsModal({
         />
 
         <motion.div
+          ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="shortcuts-dialog-title" tabIndex={-1}
           initial={{ opacity: 0, scale: 0.95, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 12 }}
@@ -91,7 +76,7 @@ export function KeyboardShortcutsModal({
                 <Keyboard className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="font-display text-xl sm:text-2xl tracking-tight text-[var(--ink)]">
+                <h2 id="shortcuts-dialog-title" className="font-display text-xl sm:text-2xl tracking-tight text-[var(--ink)]">
                   TERMINAL KEYBOARD SHORTCUTS
                 </h2>
                 <p className="text-[11px] font-mono text-[var(--ink-muted)]">
@@ -104,6 +89,7 @@ export function KeyboardShortcutsModal({
               type="button"
               onClick={onClose}
               aria-label="Close Keyboard Shortcuts Modal"
+              data-reader-dialog-focus
               className="w-9 h-9 rounded-xl bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 text-[var(--ink)] border border-[var(--border)] flex items-center justify-center transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -111,7 +97,7 @@ export function KeyboardShortcutsModal({
           </div>
 
           {/* Body */}
-          <div className="p-5 overflow-y-auto space-y-5">
+          <div className="p-5 overflow-y-auto touch-pan-y overscroll-contain space-y-5">
             {SHORTCUT_GROUPS.map((group) => (
               <div key={group.title} className="space-y-2.5">
                 <div className="flex items-center gap-1.5 text-[11px] font-mono font-black tracking-wider uppercase text-[var(--accent)]">
@@ -145,7 +131,7 @@ export function KeyboardShortcutsModal({
           </div>
 
           {/* Footer */}
-          <div className="px-5 py-3 border-t border-[var(--border)] bg-[var(--bg)] flex items-center justify-between text-[11px] font-mono text-[var(--ink-muted)]">
+          <div className="px-5 py-3 border-t border-[var(--border)] bg-[var(--bg)] flex flex-wrap gap-2 items-center justify-between text-[11px] font-mono text-[var(--ink-muted)]">
             <span>TIP: PRESS <strong className="text-[var(--ink)]">J</strong> OR <strong className="text-[var(--ink)]">K</strong> ANYTIME TO HIGHLIGHT CARDS</span>
             <button
               type="button"

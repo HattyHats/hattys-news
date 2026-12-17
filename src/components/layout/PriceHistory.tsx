@@ -14,18 +14,34 @@ type Props = {fixed?:boolean,alerts:Alerts,articles:Article[], onRead:(a:Article
 export function PriceHistory({fixed,alerts,articles,onRead,terms}:Props){
   const [symbol,choose]=useState(terms.map(t=>t.toUpperCase()).find(t=>Object.hasOwn(coins,t)) || 'BTC');
   const [series,setSeries]=useState<number[][] | null>(null);
-  const [index,select]=useState<number | null>(null);
+  const [selectedAt,setSelectedAt]=useState<number | null>(null);
+  const [waiting,setWaiting]=useState(false);
+  const [failed,setFailed]=useState(false);
   const [retry,setRetry]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
     async function load(){
+      setWaiting(true);
       try {
         const result=await fetch('https://api.exchange.coinbase.com/products/'+symbol+'-USD/candles?granularity=900',
           {signal:AbortSignal.any([controller.signal,AbortSignal.timeout(10000)])});
         if(!result.ok)throw Error();
         const points=parseCandles(await result.json(),Date.now(),interval);
-        if(!controller.signal.aborted)setSeries(points);
-      }catch{if(!controller.signal.aborted)setSeries([])}
+        if(points.length<2)throw new Error('Not enough closed candles');
+        if(!controller.signal.aborted){
+          setSeries(points);
+          setSelectedAt(prior=>prior!==null&&points.some(([t])=>t===prior)?prior:null);
+          setFailed(false);
+        }
+      }catch{
+        if(!controller.signal.aborted){
+          // A transient refresh failure must not erase a known chart or assign it to a different coin.
+          setSeries(prior=>prior?.filter(([at])=>at>Date.now()-86400000)??[]);
+          setFailed(true);
+        }
+      }finally{
+        if(!controller.signal.aborted)setWaiting(false);
+      }
     }
     void load();
     const timer=setInterval(load, 300000);
@@ -36,36 +52,39 @@ export function PriceHistory({fixed,alerts,articles,onRead,terms}:Props){
   const values=points.map(p=>p[1]);
   const low=Math.min(...values),high=Math.max(...values);
   const first=points[0]?.[0],last=points.at(-1)?.[0];
-  const selected=Math.min(index??points.length-1,points.length-1);
+  const index=selectedAt===null?-1:points.findIndex(([at])=>at===selectedAt);
+  const selected=index<0?points.length-1:index;
+  const select=(i:number|null)=>setSelectedAt(i===null?null:points[i]?.[0]??null);
   const x=(i:number)=>600*(points[i][0]-first)/(last-first);
   const y=(i:number)=>high===low?80:150-140*(values[i]-low)/(high-low);
   const stories=useMemo(()=>articles.filter(a=>+a.date>=Date.now()-86400000 && +a.date<=Date.now() &&
     matchesSingleRadarTerm(a,symbol)),[articles,symbol,series]);
   const bins=useMemo(()=>markers(series||[],stories,interval),[series,stories])
   const [overlay,toggle]=useState(true)
-  const anchor=index===null?Date.now():points[selected]?.[0] || Date.now();
-  const group=overlay?bins.find(([i])=>i===index)?.[1]:undefined
+  const anchor=index<0?Date.now():points[selected]?.[0] || Date.now();
+  const group=overlay&&index>=0?bins.find(([i])=>i===index)?.[1]:undefined
   const nearby=group||[...stories].sort((a,b)=>Math.abs(+a.date-anchor)-Math.abs(+b.date-anchor)).slice(0,3);
   return <div>
     {!fixed&&<div className="desk-tools">{Object.keys(coins).map(key=><button key={key} aria-pressed={symbol===key}
-      onClick={()=>{if(key!==symbol){choose(key);setSeries(null);select(null)}}}>{key}</button>)}</div>}
+      onClick={()=>{if(key!==symbol){choose(key);setSeries(null);setFailed(false);select(null)}}}>{key}</button>)}</div>}
     <PriceAlerts key={symbol} symbol={symbol} alerts={alerts}/>
     <div className="desk-split">
       <div>
         {!series?<p role="status">Loading Coinbase history...</p>:points.length<2?
-          <p>Price history unavailable. <button onClick={()=>{setRetry(retry+1);setSeries(null)}}>Retry chart</button></p>:
+          <p role="status">{waiting?'Loading Coinbase history…':'Price history unavailable.'} {!waiting&&<button onClick={()=>setRetry(n=>n+1)}>Retry chart</button>}</p>:
           <>
+            {failed&&<p role="status">Couldn’t refresh Coinbase history. Showing the last available chart. <button disabled={waiting} onClick={()=>setRetry(n=>n+1)}>{waiting?'Retrying…':'Retry chart'}</button></p>}
             <div className="desk-price"><strong>{symbol} {money(values[selected])}</strong>
               <span>{new Date(points[selected][0]).toLocaleDateString(undefined,{month:'short',day:'numeric'})} {stamp(points[selected][0])}</span>
             </div>
-            {move&&<button className="market-move" aria-pressed={selected===move.index && index!==null}
+            {move&&<button className="market-move" aria-pressed={selected===move.index && index>=0}
               onClick={()=>select(index===move.index?null:move.index)}>
               <span>Largest 15-minute move &middot; {stamp(move.start)} to {stamp(move.end)}</span>
               <b>{move.change>0?'+':''}{move.change.toFixed(2)}%</b>
               <span>{index===move.index?'Return to latest':'See nearby news'} &rarr;</span>
             </button>}
             <div className="desk-tools"><button aria-pressed={overlay} onClick={()=>toggle(!overlay)}>News markers · {bins.length}</button>
-              {index!==null&&<button onClick={()=>select(null)}>Latest</button>}</div>
+              {index>=0&&<button onClick={()=>select(null)}>Latest</button>}</div>
             <div className="desk-plot">
               <svg viewBox="0 0 600 160" preserveAspectRatio="none" role="img" aria-label={symbol+' USD, low '+money(low)+', high '+money(high)}>
                 {[10,80,150].map(h=><path key={h} d={'M0 '+h+'H600'} stroke="var(--border)" strokeDasharray="4 4"/>)}
@@ -86,9 +105,9 @@ export function PriceHistory({fixed,alerts,articles,onRead,terms}:Props){
             <p>Coinbase / USD &middot; 15-minute closes &middot; Past 24 hours</p>
           </>}
       </div>
-      <div><h3>{index===null?'Latest '+symbol+' coverage':group?'Reports in this interval':'Closest reports by time'}</h3>
+      <div><h3>{index<0?'Latest '+symbol+' coverage':group?'Reports in this interval':'Closest reports by time'}</h3>
         {nearby.map(a=><button className="desk-story" key={a.id} onClick={()=>onRead(a)}>
-          <small>{index!==null&&<b>{Math.round(Math.abs(+a.date-anchor)/60000)} min {+a.date<anchor?'before':'after'} &middot; </b>}{a.src} &middot; {stamp(+a.date)} {+a.date<new Date().setHours(0,0,0,0)?'yesterday':''}</small>{a.title}</button>)}
+          <small>{index>=0&&<b>{Math.round(Math.abs(+a.date-anchor)/60000)} min {+a.date<anchor?'before':'after'} &middot; </b>}{a.src} &middot; {stamp(+a.date)} {+a.date<new Date().setHours(0,0,0,0)?'yesterday':''}</small>{a.title}</button>)}
         {!nearby.length&&<p>No matching coverage in the last day.</p>}
         <p>Publication times alone cannot explain a price move.</p>
       </div>

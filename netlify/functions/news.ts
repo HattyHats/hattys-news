@@ -96,13 +96,13 @@ function isAllowedUrl(inputUrl: string): boolean {
 // In-memory cache for warm Lambda executions (3-minute TTL)
 const lambdaFeedCache = new Map<string, { body: string; parsed: any; timestamp: number }>();
 
-async function fetchOrGetCachedFeed(targetUrl: string, nocache: boolean): Promise<{ parsed: any; body: string; hit: boolean; stale?: boolean }> {
+async function fetchOrGetCachedFeed(targetUrl: string, nocache: boolean): Promise<{ parsed: any; body: string; hit: boolean; fetchedAt: number; stale?: boolean }> {
   const now = Date.now();
   const cached = lambdaFeedCache.get(targetUrl);
   // Even on manual refresh (nocache), reuse cache if under 35s old to avoid redundant upstream XML fetches
   const ttl = nocache ? 35000 : 180000;
   if (cached && now - cached.timestamp < ttl) {
-    return { parsed: cached.parsed, body: cached.body, hit: true };
+    return { parsed: cached.parsed, body: cached.body, hit: true, fetchedAt: cached.timestamp };
   }
 
   try {
@@ -116,11 +116,12 @@ async function fetchOrGetCachedFeed(targetUrl: string, nocache: boolean): Promis
       const oldestKey = lambdaFeedCache.keys().next().value;
       if (oldestKey) lambdaFeedCache.delete(oldestKey);
     }
-    lambdaFeedCache.set(targetUrl, { body: bodyStr, parsed: trimmed, timestamp: Date.now() });
-    return { parsed: trimmed, body: bodyStr, hit: false };
+    const fetchedAt = Date.now();
+    lambdaFeedCache.set(targetUrl, { body: bodyStr, parsed: trimmed, timestamp: fetchedAt });
+    return { parsed: trimmed, body: bodyStr, hit: false, fetchedAt };
   } catch (err) {
     if (cached) {
-      return { parsed: cached.parsed, body: cached.body, hit: true, stale: true };
+      return { parsed: cached.parsed, body: cached.body, hit: true, fetchedAt: cached.timestamp, stale: true };
     }
     throw err;
   }
@@ -164,12 +165,12 @@ export const handler: Handler = async (event) => {
       };
     }
 
-    const results: Record<string, { items: any[]; stale?: boolean }> = {};
+    const results: Record<string, { items: any[]; stale?: boolean; fetchedAt?: number }> = {};
     await Promise.allSettled(
       urlsList.map(async (u) => {
         try {
-          const { parsed, stale } = await fetchOrGetCachedFeed(u, nocache);
-          results[u] = { stale, items: Array.isArray(parsed?.items) ? parsed.items : [] };
+          const { parsed, stale, fetchedAt } = await fetchOrGetCachedFeed(u, nocache);
+          results[u] = { stale, fetchedAt, items: Array.isArray(parsed?.items) ? parsed.items : [] };
         } catch {
           results[u] = { items: [], stale: true };
         }
@@ -181,7 +182,7 @@ export const handler: Handler = async (event) => {
       headers: {
         "Content-Type": "application/json",
         "Access-Control-Allow-Origin": "*",
-        "Cache-Control": nocache
+        "Cache-Control": nocache || !urlsList.length || Object.values(results).some(entry => entry.stale)
           ? "no-store, no-cache, must-revalidate, proxy-revalidate"
           : "public, max-age=180, s-maxage=180",
       },
@@ -213,16 +214,18 @@ export const handler: Handler = async (event) => {
   }
 
   try {
-    const { body, hit, stale } = await fetchOrGetCachedFeed(url, nocache);
+    const { body, hit, stale, fetchedAt } = await fetchOrGetCachedFeed(url, nocache);
     return {
       statusCode: 200,
       headers: {
         "Content-Type": "application/json",
         "Access-Control-Allow-Origin": "*",
-        "Cache-Control": nocache
+        "Cache-Control": nocache || stale
           ? "no-store, no-cache, must-revalidate, proxy-revalidate"
           : "public, max-age=180, s-maxage=180",
         "X-Feed-Stale": stale ? "1" : "0",
+        "X-Feed-Fetched-At": String(fetchedAt),
+        "Access-Control-Expose-Headers": "X-Feed-Stale, X-Feed-Fetched-At",
         "X-Cache": hit ? "HIT" : "MISS",
         ...(nocache ? { "Pragma": "no-cache", "Expires": "0" } : {})
       },

@@ -1,5 +1,5 @@
 import {useEffect,useState,useCallback} from 'react'
-import {Award,Download,Bookmark} from 'lucide-react'
+import {Award,Bookmark} from 'lucide-react'
 import {localDay,today,advance,complete,type Goals} from '../../utils/readerGoals'
 import type {Article} from '../../types'
 import './readerGoals.css'
@@ -24,13 +24,19 @@ export function useGoals(){
   useEffect(()=>{try{localStorage.setItem(key,JSON.stringify(goals));warn(false)}catch{warn(true)}},[goals])
   return {goals,credit,temporary}
 }
-export function ReaderGoals({goals:g,temporary,saved,install,installed,openSaved}:{goals:Goals,temporary:boolean,saved:number,install:()=>void,installed:boolean,openSaved:()=>void}){
+export function SavedStoriesShortcut({saved,openSaved}:{saved:number;openSaved:()=>void}){
   const [online,set]=useState(navigator.onLine)
   useEffect(()=>{
     const update=()=>set(navigator.onLine)
     window.addEventListener('offline',update);window.addEventListener('online',update)
     return ()=>{window.removeEventListener('offline',update);window.removeEventListener('online',update)}
   },[])
+  return <>
+    <button className="press-tools saved-shortcut" type="button" onClick={openSaved}><Bookmark size={13} aria-hidden="true"/>{online?'Saved':'Offline · Saved'} ({saved})</button>
+    {!online&&<p className="sr-only" role="status">Offline. Saved headlines and excerpts are available. Links and live updates need a connection.</p>}
+  </>
+}
+export function ReaderGoals({goals:g,temporary}:{goals:Goals;temporary:boolean}){
   const steps=[['Open three stories',Math.min(g.ids.length,3),3],['Explore two publishers',Math.min(g.sources.length,2),2],['Pass a Learn With Hatty quiz',Number(g.lesson),1]] as const
   return <div className="reader-tools">
     <details>
@@ -41,8 +47,5 @@ export function ReaderGoals({goals:g,temporary,saved,install,installed,openSaved
         <p>Resets at local midnight. Complete one day for Daily explorer and seven for News regular. {temporary?'Progress is temporary.':'Progress stays in this browser.'}</p>
       </div>
     </details>
-    <button onClick={openSaved}><Bookmark size={14}/>{online?'Saved':'Offline · Saved'} ({saved})</button>
-    {!installed&&<button onClick={install}><Download size={14}/>Install</button>}
-    {!online&&<p role="status">Offline · Saved headlines and feed excerpts are available. Links and live updates need a connection.</p>}
   </div>
 }

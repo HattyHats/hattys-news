@@ -1,0 +1,25 @@
+/* Kept inside the existing Following disclosure. */
+#story-watch .watch-change {
+  margin:.7rem 0;
+  padding:.7rem;
+  border:1px solid var(--border);
+  border-inline-start:3px solid var(--highlight);
+  border-radius:.55rem;
+  background:var(--bg2);
+  font-size:.84rem;
+}
+#story-watch .watch-change > strong { display:block; margin-bottom:.28rem; }
+#story-watch .watch-change-row, #story-watch .watch-change-lead { min-width:0; overflow-wrap:anywhere; }
+#story-watch .watch-change-row { margin:.38rem 0; padding-top:.5rem; border-top:1px solid var(--border); }
+#story-watch .watch-update { padding:.25rem 0; border:0; margin:0; font-weight:700; line-height:1.35; }
+#story-watch .watch-change-source { display:inline-flex; gap:.25rem; align-items:center; min-height:2.25rem; font-size:.78rem; text-decoration:underline; }
+#story-watch .watch-change-more { margin:.42rem 0; }
+#story-watch .watch-change-more summary { cursor:pointer; overflow-wrap:anywhere; padding:.45rem 0; }
+#story-watch .watch-change-actions { margin-top:.65rem; gap:.55rem; }
+#story-watch :is(.watch-change-source,.watch-update,summary):focus-visible { outline:2px solid var(--highlight); outline-offset:2px; }
+@media(max-width:520px) {
+  #story-watch { padding:.75rem; }
+  #story-watch .watch-change-more summary,
+  #story-watch .watch-update,
+  #story-watch .watch-change-source { min-height:44px; }
+}

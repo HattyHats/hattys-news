@@ -10,7 +10,7 @@ function section(start, end) {
   assert.ok(i >= 0 && j > i, 'Missing app section ' + start);
   return app.slice(i,j);
 }
-const modules = ['config/feeds','config/assets','config/photos','utils/feedHealth','utils/classifier',
+const modules = ['config/feeds','config/assets','config/photos','utils/feedHealth','utils/sourceHealth','utils/classifier',
   'utils/textCleaner','utils/formatters','utils/dailyCall','utils/communityApi','utils/storage',
   'utils/signalFilter','utils/clustering'];
 const core = modules.map(name => read('src/' + name + '.ts')).join('\n')
@@ -25,7 +25,7 @@ async function simulate(mode, number, cached = [], scenario = '') {
   const state = {articles:cached, received:null, time:lastFeedTime(mode)};
   const articlesRef={current:cached}, rotationSeedRef={current:0}, fetchSeqRef={current:0}, syncBusy={current:false};
   const setArticles = data=>state.articles=data, setReceived = n=>state.received=n,
-    setLastSync = t=>state.time=t, setSyncing = busy=>state.busy=busy, setLoading=()=>{};
+    setSourceHealth = health=>{state.sourceHealth=health; state.time=lastFeedTime(mode);}, setSyncing = busy=>state.busy=busy, setLoading=()=>{};
   const fetchHackerNewsFlashWire=async()=>[], fetchUsgsEarthquakeWire=async()=>[];
   const fetch = async path=>{
     if(scenario==='offline') throw Error('Test outage');
@@ -62,6 +62,8 @@ for(const [mode,total] of Object.entries(api.totals)){
     const result = await api.simulate(mode,count,cached,scenario);
     assert.equal(result.received,expected);
     assert.equal(result.busy,false);
+    assert.equal(result.sourceHealth.length,total);
+    assert.equal(result.sourceHealth.filter(row=>row.outcome==='stories').length,expected);
     if(!expected) assert.equal(result.articles,cached);
     else assert.equal(result.articles.length,expected);
   }

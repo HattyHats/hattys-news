@@ -408,7 +408,7 @@ function buildMarketPayload(results) {
         symbol: spec.label || spec.key,
         ...(spec.name ? { name: spec.name } : {}),
         price: quote.price,
-        change24h: Number.isFinite(quote.change) ? Number(quote.change.toFixed(2)) : 0,
+        ...(typeof quote.change === 'number' && Number.isFinite(quote.change) ? { change24h: Number(quote.change.toFixed(2)) } : {}),
         formatted: formatQuotePrice(quote.price, spec.digits || 2, spec.thousands)
       };
     }
@@ -463,8 +463,8 @@ async function fetchYahooChartQuote(sym) {
       const meta = json.chart && json.chart.result && json.chart.result[0] ? json.chart.result[0].meta : null;
       if (meta && typeof meta.regularMarketPrice === 'number' && Number.isFinite(meta.regularMarketPrice) && meta.regularMarketPrice > 0) {
         const price = meta.regularMarketPrice;
-        const prev = meta.chartPreviousClose || meta.previousClose || price;
-        return { price, change: prev ? ((price - prev) / prev) * 100 : 0 };
+        const prev = [meta.chartPreviousClose, meta.previousClose].find(value => typeof value === 'number' && Number.isFinite(value) && value > 0);
+        return { price, change: prev ? ((price - prev) / prev) * 100 : undefined };
       }
     } catch (e) {
       // Try secondary host
@@ -499,7 +499,7 @@ async function fetchMarketQuotes() {
           if (entry && typeof entry.usd === 'number' && Number.isFinite(entry.usd) && entry.usd > 0) {
             const change = typeof entry.usd_24h_change === 'number' && Number.isFinite(entry.usd_24h_change)
               ? entry.usd_24h_change
-              : 0;
+              : undefined;
             results[spec.quote] = { price: entry.usd, change };
           }
         }
@@ -541,7 +541,7 @@ const server = http.createServer(async (req, res) => {
 
   // API Route: /api/market
   if (pathname === '/api/market') {
-    const isBypass = parsedUrl.searchParams.get('nocache') === '1' || !!parsedUrl.searchParams.get('_t');
+    const isBypass = ['1', 'true'].includes(parsedUrl.searchParams.get('nocache')) || !!parsedUrl.searchParams.get('_t');
     const now = Date.now();
     
     try {
@@ -575,7 +575,7 @@ const server = http.createServer(async (req, res) => {
       const cached = newsFeedCache.get(targetUrl);
       const ttl = isBypass ? 35000 : 180000;
       if (cached && (now - cached.timestamp < ttl)) {
-        return { parsed: cached.parsed, body: cached.body, hit: true };
+        return { parsed: cached.parsed, body: cached.body, hit: true, fetchedAt: cached.timestamp };
       }
 
       try {
@@ -593,6 +593,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         const xmlText = await feedRes.text();
+        if (!/<(?:rss|feed|rdf:RDF)(?:\s|>)/i.test(xmlText.slice(0, 8192))) throw new Error('Not an RSS or Atom feed');
         const parsed = parseXmlFeed(xmlText);
         const trimmed = { items: Array.isArray(parsed.items) ? parsed.items.slice(0, 22) : [] };
         const bodyStr = JSON.stringify(trimmed);
@@ -601,11 +602,12 @@ const server = http.createServer(async (req, res) => {
           const oldestKey = newsFeedCache.keys().next().value;
           if (oldestKey) newsFeedCache.delete(oldestKey);
         }
-        newsFeedCache.set(targetUrl, { body: bodyStr, parsed: trimmed, timestamp: Date.now() });
-        return { parsed: trimmed, body: bodyStr, hit: false };
+        const fetchedAt = Date.now();
+        newsFeedCache.set(targetUrl, { body: bodyStr, parsed: trimmed, timestamp: fetchedAt });
+        return { parsed: trimmed, body: bodyStr, hit: false, fetchedAt };
       } catch (err) {
         if (cached) {
-          return { parsed: cached.parsed, body: cached.body, hit: true, stale: true };
+          return { parsed: cached.parsed, body: cached.body, hit: true, fetchedAt: cached.timestamp, stale: true };
         }
         throw err;
       }
@@ -628,8 +630,8 @@ const server = http.createServer(async (req, res) => {
       await Promise.allSettled(
         urlsList.map(async (u) => {
           try {
-            const { parsed, stale } = await fetchOrGetCachedLocalFeed(u);
-            results[u] = { stale, items: Array.isArray(parsed?.items) ? parsed.items : [] };
+            const { parsed, stale, fetchedAt } = await fetchOrGetCachedLocalFeed(u);
+            results[u] = { stale, fetchedAt, items: Array.isArray(parsed?.items) ? parsed.items : [] };
           } catch {
             results[u] = { items: [], stale: true };
           }
@@ -638,7 +640,7 @@ const server = http.createServer(async (req, res) => {
 
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': isBypass ? 'no-cache, no-store' : 'public, max-age=180'
+        'Cache-Control': isBypass || !urlsList.length || Object.values(results).some(entry => entry.stale) ? 'no-store' : 'public, max-age=180'
       });
       res.end(JSON.stringify({ batch: true, results }));
       return;
@@ -658,11 +660,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     try {
-      const { body, hit, stale } = await fetchOrGetCachedLocalFeed(feedUrl);
+      const { body, hit, stale, fetchedAt } = await fetchOrGetCachedLocalFeed(feedUrl);
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': isBypass ? 'no-cache, no-store' : 'public, max-age=180',
+        'Cache-Control': isBypass || stale ? 'no-store' : 'public, max-age=180',
         "X-Feed-Stale": stale ? "1" : "0",
+        "X-Feed-Fetched-At": String(fetchedAt),
         "X-Cache": hit ? 'HIT' : 'MISS'
       });
       res.end(body);

@@ -1,0 +1,10 @@
+.coverage-evidence {display:grid;gap:.65rem;padding:.8rem;border:1px solid var(--border);border-radius:.65rem;background:var(--surface)}
+.coverage-evidence h3,.coverage-evidence h4 {font-weight:750;color:var(--ink);margin:0}
+.coverage-evidence p,.coverage-evidence li {overflow-wrap:anywhere;font-size:.8rem;color:var(--ink-muted)}
+.coverage-evidence summary {cursor:pointer;min-height:32px;padding:.45rem 0;font-size:.8rem;font-weight:700;color:var(--ink)}
+.coverage-evidence ul {margin:0;padding-inline-start:1.1rem}
+.coverage-evidence li + li {margin-top:.35rem}
+.coverage-evidence a {color:var(--ink);text-decoration:underline;text-underline-offset:2px}
+.coverage-compare-controls {border:0;min-inline-size:0;padding:0}
+.coverage-compare-controls select {max-width:100%;min-width:0;width:100%;text-overflow:ellipsis}
+.coverage-report {min-width:0;overflow-wrap:anywhere}

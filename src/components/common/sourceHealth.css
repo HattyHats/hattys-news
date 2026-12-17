@@ -1,0 +1,20 @@
+/* Keep the closed indicator compact. Details span the masthead only when opened. */
+.source-health{margin:0;min-width:0;font-size:.75rem;color:var(--ink-muted)}
+.source-health:has(details[open]){flex-basis:100%}
+.source-health-details{min-width:0;max-width:100%}
+.source-health-details summary{color:var(--ink);cursor:pointer;font-weight:700;min-height:36px;padding:8px 7px;white-space:nowrap;border-radius:7px}
+.source-health-details summary:hover{background:var(--surface)}
+.source-health-status{margin-inline-start:.3rem;font-size:.67rem;color:var(--ink-muted);font-weight:700}
+.source-health-status[data-status=partial],.source-health-status[data-status=unavailable]{color:var(--ink);text-decoration:underline;text-decoration-color:var(--highlight);text-underline-offset:2px}
+.source-health-intro{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 10px;margin-bottom:7px}
+.source-health-intro strong{color:var(--ink)}
+.source-health-intro button{min-height:36px;color:var(--ink);text-decoration:underline;text-underline-offset:2px;background:transparent;border:0;cursor:pointer;padding:0 .2rem}
+@media(max-width:720px){.source-health-details summary{min-height:44px;padding:12px 4px}.source-health-intro button{min-height:44px}}
+.source-health-body {max-height:min(55vh,26rem);overflow:auto;overscroll-behavior:contain;padding:.6rem .8rem;background:var(--surface);border:1px solid var(--border);border-radius:.5rem}
+.source-health-group {margin-top:.6rem}
+.source-health-group h3,.source-health-group strong {color:var(--ink)}
+.source-health-group ul {margin:0;padding:0;list-style:none}
+.source-health-group li {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.15rem 1rem;padding:.45rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.source-health-group li div {display:grid}
+.source-health-group li:last-child {border-bottom:0}
+@media(max-width:480px){.source-health-group li{grid-template-columns:minmax(0,1fr)}}

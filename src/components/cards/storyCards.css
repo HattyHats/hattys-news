@@ -1,0 +1,227 @@
+/* The story stays the main visual; supporting controls expand in normal flow. */
+#main-feed .story-scan-card {
+  align-self: start;
+  min-width: 0;
+  box-shadow: none;
+}
+.story-scan-body { padding: 0.75rem 0.8rem 0.5rem; }
+.story-scan-with-photo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(6.3rem, 34%, 11.5rem);
+  gap: 0.85rem;
+  align-items: start;
+}
+.story-scan-copy { min-width: 0; }
+.story-scan-photo {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  border-radius: 0.4rem;
+  background: var(--bg2);
+}
+.story-scan-photo > * { width: 100%; height: 100%; object-fit: cover; }
+.story-scan-photo > div > div { visibility: hidden; }
+#main-feed .story-scan-card .ct, #main-feed .story-scan-card.headline-card .ct {
+  display: block;
+  color: var(--ink);
+  font: 700 clamp(1rem, 0.94rem + 0.36vw, 1.22rem)/1.27 var(--reading, Georgia, serif);
+  margin: 0;
+}
+.story-scan-card, .story-scan-lead { cursor: pointer; }
+.story-headline-read {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.story-headline-read:hover > span:first-child { text-decoration: underline; text-underline-offset: 0.14em; }
+.story-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.12rem 0.5rem;
+  margin-top: 0.35rem;
+  color: var(--ink-muted);
+  font: 500 0.76rem/1.35 var(--body-font, sans-serif);
+  overflow-wrap: anywhere;
+}
+.story-card-meta > * + *::before { content: "·"; margin-inline-end: 0.5rem; }
+.story-card-publisher { color: var(--ink); font-weight: 700; }
+.story-card-was-read { opacity: 0.85; }
+.story-card-new { font-weight: 650; }
+.story-scan-snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 0.48rem;
+  font: 400 0.87rem/1.45 var(--body-font, sans-serif);
+  color: var(--ink-muted);
+}
+.story-scan-card > .story-card-actions { padding: 0.15rem 0.8rem 0.7rem; }
+.story-card-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+#main-feed .story-card-actions .story-card-actions-row > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 36px;
+  min-width: 44px;
+  padding: 0.28rem 0.59rem;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 0.42rem;
+  text-align: start;
+  font: 650 0.76rem/1.22 var(--body-font, sans-serif);
+  cursor: pointer;
+}
+#main-feed .story-card-actions .story-card-actions-row > button:is(:hover,[aria-pressed="true"],[aria-expanded="true"]) {
+  border-color: var(--highlight, var(--accent));
+  background: var(--surface);
+}
+#main-feed .story-card-actions .story-card-save[aria-pressed="true"] { color: var(--highlight, var(--accent)); }
+.story-card-secondary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 0.5rem; }
+#main-feed .story-card-more .story-card-secondary > :is(button, a) {
+  display:flex; align-items:center; justify-content:flex-start; gap:0.38rem; box-sizing:border-box;
+  min-width:0; min-height:35px; padding:0.35rem 0.38rem;
+  color:var(--ink); background:transparent; border:0; border-radius:0.25rem;
+  text-align:start; white-space:normal; overflow-wrap:anywhere;
+  font:550 0.765rem/1.3 var(--body-font,sans-serif); cursor:pointer;
+}
+#main-feed .story-card-more .story-card-secondary > :is(button,a):is(:hover,[aria-expanded="true"],[aria-pressed="true"]) {
+  color:var(--highlight,var(--accent)); background:var(--surface);
+}
+.story-card-secondary > :is(button,a) > svg { flex:none; }
+.story-card-extra { min-width:0; border-top:1px solid var(--border); padding-top:0.18rem; }
+.story-card-extra > summary { cursor:pointer; padding:0.42rem 0.32rem; color:var(--ink-muted);font:650 0.75rem/1.35 var(--body-font,sans-serif); }
+.story-card-extra[open] > .story-card-secondary { margin-top:0.18rem; }
+@media (pointer:coarse) {
+  #main-feed .story-card-actions .story-card-actions-row > button { min-height:40px; }
+  #main-feed .story-card-more .story-card-secondary > :is(button,a), .story-card-extra > summary { min-height:40px; }
+}
+#main-feed :is(.story-card-actions, .story-scan-card, .story-scan-lead) :is(button, a):focus-visible {
+  outline: 2px solid var(--highlight, var(--accent));
+  outline-offset: 2px;
+}
+button[aria-expanded="true"] > .story-card-chevron { transform: rotate(180deg); }
+.story-card-more:not([hidden]) {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.4rem;
+  padding: 0.32rem 0.45rem;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+}
+.story-card-more[hidden], .story-card-summary[hidden] { display: none; }
+.story-card-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+  font: 600 0.73rem/1.35 var(--body-font, sans-serif);
+  color: var(--ink-muted);
+}
+.story-card-summary { font-size: 0.85rem; }
+.story-card-summary ul { list-style: disc; padding-inline-start: 1.35rem; }
+#main-feed .edition-front .story-scan-lead .edition-photo { min-height: clamp(260px, 30vw, 390px); }
+#main-feed .story-scan-lead .lead-copy { padding-top: 5.4rem; }
+.story-card-more .reader-poll { border-radius: 0.5rem; }
+
+@media (max-width:350px) {
+  .story-scan-with-photo { grid-template-columns:minmax(0,1fr) 6rem; gap:0.6rem; }
+}
+
+/* Match the in-feed SponsoredCard; 340px / 380px are its layout fallbacks.
+   The ad is unchanged. Story content can scroll/grow naturally when tools open. */
+#main-feed #grid { --news-feed-slot-height: 340px; }
+/* Measure the sponsor at its own size, not a row stretched by an expanded story. */
+#main-feed #grid > div.card { align-self: start; }
+@media (min-width: 640px) {
+  #main-feed #grid { --news-feed-slot-height: 380px; }
+}
+#main-feed #grid .story-scan-card {
+  grid-column: auto;
+  min-block-size: var(--news-feed-slot-height);
+  display: flex;
+  flex-direction: column;
+}
+#main-feed #grid .story-scan-card:not(:has(.story-card-more:not([hidden]))) {
+  block-size: var(--news-feed-slot-height);
+}
+#main-feed #grid .story-scan-card > .story-scan-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.56rem;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow: hidden;
+}
+#main-feed #grid .story-scan-card > .story-card-actions {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--border);
+  padding-block: 0.58rem 0.65rem;
+}
+#main-feed #grid .story-scan-photo {
+  order: -1;
+  flex: none;
+  inline-size: 100%;
+  block-size: 120px;
+  aspect-ratio: auto;
+}
+@media (min-width: 640px) {
+  #main-feed #grid .story-scan-photo { block-size: 142px; }
+}
+#main-feed #grid .story-card-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+#main-feed #grid .story-scan-snippet { -webkit-line-clamp: 2; }
+.story-votes--desktop { display: none; }
+.story-votes--mobile { display: flex; flex-wrap: wrap; gap: 0 0.5rem; }
+.story-votes button {
+  padding: 0.25rem 0.4rem;
+  color: var(--ink-muted);
+  font: 650 0.72rem/1.2 var(--body-font, sans-serif);
+  cursor: pointer;
+  white-space: nowrap;
+  border-radius: 0.38rem;
+}
+.story-votes button:is(:hover,[aria-pressed="true"]) { color: var(--ink); background: var(--surface); }
+.story-votes button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--highlight, var(--accent)); }
+.story-votes--mobile button { min-height: 40px; }
+@media (min-width: 1024px) and (pointer:fine) {
+  .story-votes--mobile { display: none; }
+  .story-votes--desktop { display: inline-flex; align-items: center; gap: 0.18rem; }
+  .story-votes--desktop button { min-height: 34px; border: 1px solid var(--border); }
+  #main-feed #grid .story-card-actions-row {
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr) auto;
+    gap:0.3rem;
+  }
+  #main-feed #grid .story-card-actions-row > button {
+    min-width:0; white-space:nowrap; padding-inline:0.34rem;
+  }
+  #main-feed #grid .story-votes--desktop {
+    justify-content:center;
+    gap:2px;
+    min-width:0;
+  }
+  #main-feed #grid .story-votes--desktop > button {
+    padding-inline:0.28rem;
+    font-size:0.68rem;
+  }
+}

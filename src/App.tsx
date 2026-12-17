@@ -4,7 +4,7 @@ import {mergeArchive,readArchive,storeArchive} from './utils/editions';
 import { ReaderPoll } from './components/layout/ReaderPoll';
 import './press.css';
 import {sentimentHistory} from './utils/frontDesk';
-import {ReaderGoals,useGoals} from './components/layout/ReaderGoals';
+import {ReaderGoals,SavedStoriesShortcut,useGoals} from './components/layout/ReaderGoals';
 import {isTech} from './utils/readerGoals';
 import {coins as profileCoins} from './utils/marketStream'
 import {catalog} from './utils/lessons'
@@ -13,11 +13,15 @@ import './editionHub.css'
 import './launch.css'
 import {SiteInfo} from './components/layout/SiteInfo'
 import { DailyDesk } from './components/layout/DailyDesk';
+import { SavedStoryActions, SavedStoryToolbar, useSavedStoryOrganization, type SavedScope } from './components/layout/SavedStoryOrganizer';
 import { StoryWatch, useStoryWatch } from './components/layout/StoryWatch';
 import {canNotify} from './utils/editionPrefs';
 import {AlertSchedule,RailOrder,useEditionSettings} from './components/layout/EditionSettings';
 import './personal.css';
-import { feedStatus, lastFeedTime, scheduleNewsRefresh, storyKey, alertCandidate, publisherLink, shareStory } from './utils/feedHealth';
+import './headlines.css';
+import { retainPreviousCoverage, lastFeedTime, scheduleNewsRefresh, storyKey, alertCandidate, publisherLink, shareStory } from './utils/feedHealth';
+import { summarizeSources, verifiedFeedTime, type SourceHealthEntry, type SourceResult } from './utils/sourceHealth';
+import SourceHealth from './components/common/SourceHealth';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -64,6 +68,7 @@ import {
   DailyStreakState,
 } from './utils/dailyHabit';
 import {
+  computeStoryPulse,
   loadUserPulseVotes,
   saveUserPulseVote,
   PulseVote,
@@ -154,6 +159,7 @@ import {
   FRONT_PAGE_BAND_OFFSET,
 } from './components/layout/FrontPageHero';
 import { ArticleCard } from './components/cards/ArticleCard';
+import { StoryVoteButtons } from './components/cards/StoryCardActions';
 import { SponsoredCard } from './components/cards/SponsoredCard';
 import { AffizyAdUnit } from './components/ads/AffizyAdUnit';
 import { BackToTop } from './components/common/BackToTop';
@@ -200,6 +206,34 @@ const KeyboardShortcutsModal = lazy(() =>
 );
 
 export default function App() {
+  const matchSponsoredCard = useCallback((grid: HTMLDivElement | null) => {
+    if (!grid || typeof ResizeObserver === 'undefined') return;
+    let sponsored: Element | null = null;
+    const syncSize = () => {
+      const height = sponsored?.getBoundingClientRect().height;
+      if (height && Number.isFinite(height)) {
+        grid.style.setProperty('--news-feed-slot-height', `${height.toFixed(2)}px`);
+      } else {
+        grid.style.removeProperty('--news-feed-slot-height');
+      }
+    };
+    const resize = new ResizeObserver(syncSize);
+    const observeSponsored = () => {
+      // SponsoredCard is the grid's only direct card-shaped div. Story cards
+      // are articles (and the Saved wrappers use a different class).
+      const next = grid.querySelector(':scope > div.card');
+      if (next === sponsored) return;
+      resize.disconnect();
+      sponsored = next;
+      if (sponsored) resize.observe(sponsored);
+      syncSize();
+    };
+    observeSponsored();
+    const changes = new MutationObserver(observeSponsored);
+    changes.observe(grid, { childList: true });
+    return () => { changes.disconnect(); resize.disconnect(); };
+  }, []);
+
   const initialUrlParams = useMemo(() => {
     if (typeof window === 'undefined') return { mode: 'crypto' as AppMode, story: '', q: '', topic: '' };
     const sp = new URLSearchParams(window.location.search);
@@ -261,6 +295,16 @@ export default function App() {
     } catch {}
     return 'front';
   });
+  const [headlineMode, setHeadlineMode] = useState(() => {
+    try { return localStorage.getItem('hattys_headline_mode_v1') === '1'; } catch { return false; }
+  });
+  const headlineAvailable = !hub && !['saved', 'history', 'radar'].includes(filter);
+  const showHeadlineView = headlineMode && headlineAvailable;
+  const chooseHeadlineMode = (enabled: boolean) => {
+    setHeadlineMode(enabled);
+    setFocusedIdx(null);
+    try { localStorage.setItem('hattys_headline_mode_v1', enabled ? '1' : '0'); } catch {}
+  };
   const [showMarkets, setShowMarkets] = useState(() => {
     try { return localStorage.getItem('hattys_hide_ticker') !== '1'; } catch { return true; }
   });
@@ -279,11 +323,15 @@ export default function App() {
     setShowDetails(Boolean(query) || filter !== 'all' || activeRegion !== 'all');
   }, [Boolean(query), filter, activeRegion]);
   const chooseLayout = (layout: ViewLayoutMode) => {
+    if (showHeadlineView) chooseHeadlineMode(false);
     setViewMode(layout);
     setFocusedIdx(null);
     try { localStorage.setItem('hattys_layout_v2', layout); } catch {}
   };
-  const toggleViewMode = () => chooseLayout(viewMode === 'front' ? 'grid' : viewMode === 'grid' ? 'wire' : 'front');
+  const toggleViewMode = () => {
+    if (showHeadlineView) return chooseHeadlineMode(false);
+    chooseLayout(viewMode === 'front' ? 'grid' : viewMode === 'grid' ? 'wire' : 'front');
+  };
 
   // Modals & Navigation
   const [fearGreed, setFearGreed] = useState<FearGreedData | null>(null);
@@ -302,8 +350,7 @@ export default function App() {
   const syncBusy = useRef(false);
   const [syncing, setSyncing] = useState(true);
   const [received, setReceived] = useState<number | null>(null);
-  const [lastSync, setLastSync] = useState(() => lastFeedTime(initialUrlParams.mode));
-  const feedTotal = mode === 'world' ? WORLD_FEEDS.length : CRYPTO_FEEDS.length;
+  const [sourceHealth, setSourceHealth] = useState<SourceHealthEntry[]>([]);
   const bottomShellRef = useRef<HTMLDivElement | null>(null);
 
   // Perspective Comparator & Story Timeline Modal State
@@ -569,6 +616,7 @@ export default function App() {
   // the tab shows the full queue instead of an empty filtered slice.
   const handleSetFilter = useCallback((nextFilter: string) => {
     if (nextFilter === 'saved' || nextFilter === 'radar') {
+      if (nextFilter === 'saved') setSavedScope('all');
       setQuery('');
       setActiveRegion('all');
     }
@@ -576,6 +624,9 @@ export default function App() {
   }, []);
 
   // Saved / Read-Later Queue (persisted in localStorage)
+  const [savedScope, setSavedScope] = useState<SavedScope>('all');
+  const savedOrganization = useSavedStoryOrganization();
+  const {read:savedReadMarks, memberships:savedMemberships, setRead:setSavedRead, assign:assignSavedStory, forget:forgetSavedStory} = savedOrganization;
   const [savedArticles, setSavedArticles] = useState<Article[]>(() => {
     try {
       const raw = localStorage.getItem('hattys_saved_articles_v1');
@@ -590,22 +641,13 @@ export default function App() {
   });
 
   const savedIds = useMemo(() => new Set(savedArticles.map(a => a.id)), [savedArticles]);
+  const savedIdsRef = useRef(savedIds);
+  savedIdsRef.current = savedIds;
 
   const modeSavedArticles = useMemo(
     () => savedArticles.filter(a => !a.mode || a.mode === mode),
     [savedArticles, mode]
   );
-
-  const toggleSaveArticle = useCallback((article: Article) => {
-    setSavedArticles(prev => {
-      const exists = prev.some(item => item.id === article.id);
-      const updated = exists ? prev.filter(item => item.id !== article.id) : [article, ...prev];
-      try {
-        localStorage.setItem('hattys_saved_articles_v1', JSON.stringify(updated.slice(0, 100)));
-      } catch {}
-      return updated;
-    });
-  }, []);
 
   // Feature 4: Recently Read History & Already-Read Dimming (persisted in localStorage)
   const [readHistory, setReadHistory] = useState<Article[]>(() => {
@@ -623,7 +665,46 @@ export default function App() {
 
   const readIds = useMemo(() => new Set(readHistory.map(a => a.id)), [readHistory]);
 
+  const savedIsRead = useCallback((id: string) => savedReadMarks[id] === true, [savedReadMarks]);
+  const modeSavedReadIds = useMemo(() => new Set(modeSavedArticles.filter(article => savedIsRead(article.id)).map(article => article.id)), [modeSavedArticles, savedIsRead]);
+  const savedCollectionCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const article of modeSavedArticles) {
+      const id = savedMemberships[article.id];
+      if (id) counts.set(id, (counts.get(id) || 0) + 1);
+    }
+    return counts;
+  }, [modeSavedArticles, savedMemberships]);
+
+  const toggleSaveArticle = useCallback((article: Article) => {
+    if (savedIdsRef.current.has(article.id)) forgetSavedStory(article.id);
+    else if (readIds.has(article.id)) setSavedRead(article.id, true, true);
+    setSavedArticles(previous => {
+      const exists = previous.some(item => item.id === article.id);
+      const updated = exists ? previous.filter(item => item.id !== article.id) : [article, ...previous];
+      try { localStorage.setItem('hattys_saved_articles_v1', JSON.stringify(updated)); } catch {}
+      return updated;
+    });
+  }, [readIds, forgetSavedStory, setSavedRead]);
+
+  const renderSavedActions = (article: Article) => (
+    <SavedStoryActions article={article} read={savedIsRead(article.id)} collectionId={savedMemberships[article.id]}
+      collections={savedOrganization.collections}
+      onRead={value => {
+        setSavedRead(article.id, value);
+        if (value && savedScope === 'unread') document.getElementById('saved-unread-filter')?.focus();
+      }}
+      onAssign={collectionId => {
+        assignSavedStory(article.id, collectionId);
+        if (savedScope.startsWith('collection:') && savedScope !== `collection:${collectionId}`) {
+          document.querySelector<HTMLSelectElement>('[data-saved-collection-filter]')?.focus();
+        }
+      }}
+    />
+  );
+
   const markArticleAsRead = useCallback((article: Article) => {
+    if (savedIdsRef.current.has(article.id)) setSavedRead(article.id, true);
     setReadHistory(prev => {
       const filteredPrev = prev.filter(item => item.id !== article.id);
       const updated = [article, ...filteredPrev].slice(0, 60);
@@ -632,7 +713,7 @@ export default function App() {
       } catch {}
       return updated;
     });
-  }, []);
+  }, [setSavedRead]);
 
   const clearReadHistory = useCallback(() => {
     setReadHistory([]);
@@ -902,10 +983,8 @@ export default function App() {
             if (!group) continue;
             for (const [k, v] of Object.entries(group as Record<string, any>)) {
               if (streaming.has(k) || !Number.isFinite(v?.price) || v.price <= 0) continue;
-              // Never invent a 0.0% move: require a numeric change from the feed, or
-              // reuse the one we already had for this symbol.
-              const change = typeof v.change24h === 'number' ? v.change24h : next[k]?.change24h;
-              const change24h = typeof change === 'number' ? change : Number.NaN;
+              // A new price is not evidence that an earlier percentage still applies.
+              const change24h = Number.isFinite(v.change24h) ? v.change24h : Number.NaN;
               next[k] = { price: v.price, change24h, formatted: v.formatted };
             }
           }
@@ -1087,7 +1166,7 @@ export default function App() {
   }, []);
 
   // Fetch individual feed with resilient 8.5s timeout
-  const fetchFeed = useCallback(async (feed: FeedConfig, targetMode: AppMode, sources: Set<string>, forceRefresh = false): Promise<Article[]> => {
+  const fetchFeed = useCallback(async (feed: FeedConfig, targetMode: AppMode, sources: Set<string>, results: Map<string, SourceResult>, forceRefresh = false): Promise<Article[]> => {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 8500);
 
@@ -1101,8 +1180,13 @@ export default function App() {
       const data = await response.json();
       if (!data.items || !Array.isArray(data.items)) return [];
 
-      if (response.headers.get('X-Feed-Stale') === '1') return [];
+      const fetchedAt = verifiedFeedTime(response.headers.get('X-Feed-Fetched-At'));
+      if (response.headers.get('X-Feed-Stale') === '1') {
+        results.set(feed.u, { outcome: 'unavailable', fetchedAt });
+        return [];
+      }
       const items = mapRawItemsToArticles(data.items, feed, targetMode);
+      results.set(feed.u, { outcome: items.length ? 'stories' : 'empty', fetchedAt });
       if (items.length) sources.add(feed.u);
       return items;
     } catch {
@@ -1113,9 +1197,9 @@ export default function App() {
   }, [mapRawItemsToArticles]);
 
   // Fetch a batch of up to 7 feeds in a single /api/news?urls=... invocation (~80% fewer Netlify Function calls)
-  const fetchFeedBatch = useCallback(async (batch: FeedConfig[], targetMode: AppMode, sources: Set<string>, forceRefresh = false): Promise<Article[]> => {
+  const fetchFeedBatch = useCallback(async (batch: FeedConfig[], targetMode: AppMode, sources: Set<string>, results: Map<string, SourceResult>, forceRefresh = false): Promise<Article[]> => {
     if (batch.length === 0) return [];
-    if (batch.length === 1) return fetchFeed(batch[0], targetMode, sources, forceRefresh);
+    if (batch.length === 1) return fetchFeed(batch[0], targetMode, sources, results, forceRefresh);
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 9000);
@@ -1128,29 +1212,33 @@ export default function App() {
         cache: forceRefresh ? 'no-store' : 'default'
       });
       if (!response.ok) {
-        const fallbackResults = await Promise.all(batch.map(f => fetchFeed(f, targetMode, sources, forceRefresh)));
+        const fallbackResults = await Promise.all(batch.map(f => fetchFeed(f, targetMode, sources, results, forceRefresh)));
         return fallbackResults.flat();
       }
 
       const data = await response.json();
       if (!data || !data.results || typeof data.results !== 'object') {
-        const fallbackResults = await Promise.all(batch.map(f => fetchFeed(f, targetMode, sources, forceRefresh)));
+        const fallbackResults = await Promise.all(batch.map(f => fetchFeed(f, targetMode, sources, results, forceRefresh)));
         return fallbackResults.flat();
       }
 
       const articlesOut: Article[] = [];
       for (const feed of batch) {
         const entry = data.results[feed.u];
+        const fetchedAt = verifiedFeedTime(entry?.fetchedAt);
         if (entry && !entry.stale && Array.isArray(entry.items)) {
           const items = mapRawItemsToArticles(entry.items, feed, targetMode);
+          results.set(feed.u, { outcome: items.length ? 'stories' : 'empty', fetchedAt });
           if (items.length) sources.add(feed.u);
           articlesOut.push(...items);
+        } else {
+          results.set(feed.u, { outcome: 'unavailable', fetchedAt });
         }
       }
       return articlesOut;
     } catch {
       clearTimeout(timeoutId);
-      const fallbackResults = await Promise.all(batch.map(f => fetchFeed(f, targetMode, sources, forceRefresh)));
+      const fallbackResults = await Promise.all(batch.map(f => fetchFeed(f, targetMode, sources, results, forceRefresh)));
       return fallbackResults.flat();
     } finally {
       clearTimeout(timeoutId);
@@ -1163,7 +1251,9 @@ export default function App() {
     syncBusy.current = true;
     setSyncing(true);
     const sources = new Set<string>();
+    const results = new Map<string, SourceResult>();
     const targetMode = mode;
+    const previous = articlesRef.current.filter(article => article.mode === targetMode);
     if (articlesRef.current.length === 0) setLoading(true);
     const allModeFeeds = targetMode === 'world' ? WORLD_FEEDS : CRYPTO_FEEDS;
     const seed = rotationSeedRef.current;
@@ -1195,7 +1285,7 @@ export default function App() {
 
       const batchPromises = batches.map(async (batch) => {
         try {
-          const batchArticles = await fetchFeedBatch(batch, targetMode, sources, force);
+          const batchArticles = await fetchFeedBatch(batch, targetMode, sources, results, force);
           if (reqId !== fetchSeqRef.current) return;
 
           for (const a of batchArticles) {
@@ -1252,18 +1342,20 @@ export default function App() {
       await Promise.allSettled([...batchPromises, ...flashPromises]);
       if (reqId !== fetchSeqRef.current) return;
 
-      if (!sources.size && articlesRef.current.length) return;
+      const healthyPublishers = new Set(activeFeeds.filter(feed => sources.has(feed.u)).map(feed => feed.n));
       if (accumulated.length > 0) {
         const interleaved = interleaveArticlesByDiversity(accumulated, [], seed);
-        let capped = interleaved.slice(0, 260);
+        // Leave some space for available coverage from publishers temporarily offline.
+        const limit = previous.some(article => !healthyPublishers.has(article.src) && !['USGS Seismic Wire', 'Hacker News Wire'].includes(article.src)) ? 230 : 260;
+        let capped = interleaved.slice(0, limit);
 
         // Guarantee Zero-Credit Flash Wires (USGS Seismic & Hacker News) and under-represented global regions are never evicted by the 260-story cap
-        if (interleaved.length > 260) {
+        if (interleaved.length > limit) {
           const includedIds = new Set(capped.map(a => a.id));
           const extraReserved: Article[] = [];
 
           // 1. Always retain fetched USGS Seismic Wire & Hacker News Wire dispatches
-          for (const art of interleaved.slice(260)) {
+          for (const art of interleaved.slice(limit)) {
             if (
               !includedIds.has(art.id) &&
               (art.src === 'USGS Seismic Wire' || art.src === 'Hacker News Wire')
@@ -1280,7 +1372,7 @@ export default function App() {
                 capped.filter(a => a.regions?.includes(regionKey)).length +
                 extraReserved.filter(a => a.regions?.includes(regionKey)).length;
               if (countInCapped < 18) {
-                for (const art of interleaved.slice(260)) {
+                for (const art of interleaved.slice(limit)) {
                   if (!includedIds.has(art.id) && art.regions?.includes(regionKey)) {
                     includedIds.add(art.id);
                     extraReserved.push(art);
@@ -1293,14 +1385,16 @@ export default function App() {
           }
 
           if (extraReserved.length > 0) {
-            capped = [...capped.slice(0, Math.max(0, 260 - extraReserved.length)), ...extraReserved];
+            capped = [...capped.slice(0, Math.max(0, limit - extraReserved.length)), ...extraReserved];
           }
         }
 
-        setArticles(capped);
+        // Flash wires can still provide headlines during a publisher-feed outage.
+        const coverage = retainPreviousCoverage(sources.size ? capped : capped.slice(0, 30), previous, healthyPublishers);
+        setArticles(coverage);
         if (sources.size) {
-          saveArticlesCache(targetMode, capped);
-          setLastSync(lastFeedTime(targetMode, Date.now()));
+          saveArticlesCache(targetMode, coverage);
+          lastFeedTime(targetMode, Date.now());
         }
       }
     } catch (err) {
@@ -1310,6 +1404,7 @@ export default function App() {
       if (reqId === fetchSeqRef.current) {
         syncBusy.current = false;
         setReceived(sources.size);
+        setSourceHealth(summarizeSources(targetMode, allModeFeeds, results));
         setSyncing(false);
         setLoading(false);
       }
@@ -1550,7 +1645,7 @@ export default function App() {
       localStorage.setItem('hattys_mode', newMode);
     } catch {}
     setReceived(null);
-    setLastSync(lastFeedTime(newMode));
+    setSourceHealth([]);
     setSyncing(true);
     setStoryPage(false);
     setReaderArticle(null);
@@ -1615,7 +1710,7 @@ export default function App() {
     const timer=setTimeout(()=>setArchiveReady(storeArchive(mode,historyPool)),500);
     return ()=>clearTimeout(timer);
   },[historyPool,mode,syncing]);
-  const watch = useStoryWatch(mode,currentModeArticles);
+  const watch = useStoryWatch(mode,currentModeArticles,readerArticle);
   const articleClusters = useMemo(() => computeArticleClusters(currentModeArticles), [currentModeArticles]);
 
   // Feature 1: Live "Trending Right Now" Spiking Topics (shown in the top Trending dropdown menu)
@@ -1845,7 +1940,8 @@ export default function App() {
   const { filtered, hiddenFluffCount, hiddenDuplicateCount, effectiveClusters } = useMemo(() => {
     const baseList =
       filter === 'saved'
-        ? savedArticles
+        ? modeSavedArticles.filter(article => savedScope === 'all'
+          || (savedScope === 'unread' ? !savedIsRead(article.id) : `collection:${savedMemberships[article.id] || ''}` === savedScope))
         : filter === 'history'
           ? modeReadHistory
           : currentModeArticles;
@@ -1905,6 +2001,7 @@ export default function App() {
 
     let fluffCount = 0;
     const signalResult = preSignal.filter(a => {
+      if (filter === 'saved') return true; // feed preferences never hide an explicit bookmark
       const analysis = analyzeSignalQuality(a);
       if (analysis.isClickbait) {
         fluffCount += 1;
@@ -1933,12 +2030,13 @@ export default function App() {
       hiddenDuplicateCount: 0,
       effectiveClusters: articleClusters,
     };
-  }, [currentModeArticles, savedArticles, modeReadHistory, filter, activeRegion, articleClusters, query, lastVisitTime, mode, radarTerms, signalOnly, groupDuplicates, catchUpDigest.developingIds]);
+  }, [currentModeArticles, modeSavedArticles, savedScope, savedIsRead, savedMemberships, modeReadHistory, filter, activeRegion, articleClusters, query, lastVisitTime, mode, radarTerms, signalOnly, groupDuplicates, catchUpDigest.developingIds]);
 
-  // Play all Saved articles for current mode in persistent Commute Audio Mini-Player
+  // The Saved toolbar's queue matches the selected Unread/collection view.
   const handlePlaySavedQueue = useCallback(() => {
-    if (modeSavedArticles.length === 0) return;
-    const tracks: AudioTrack[] = modeSavedArticles.slice(0, 15).map((art, i) => ({
+    const queue = filter === 'saved' ? filtered : modeSavedArticles;
+    if (!queue.length) return;
+    const tracks: AudioTrack[] = queue.slice(0, 15).map((art, i) => ({
       id: art.id,
       title: art.title,
       src: art.src,
@@ -1946,7 +2044,7 @@ export default function App() {
       article: art,
     }));
     audioPlayer.playQueue(tracks, 0, 'SAVED QUEUE');
-  }, [modeSavedArticles, audioPlayer]);
+  }, [modeSavedArticles, filter, filtered, audioPlayer]);
 
   // Progressive Page Render Limit (Pagination to prevent DOM bloat & paint lag)
   const [displayLimit, setDisplayLimit] = useState(24);
@@ -1954,7 +2052,7 @@ export default function App() {
   useEffect(() => {
     setDisplayLimit(24);
     setFocusedIdx(null);
-  }, [mode, filter, activeRegion, query]);
+  }, [mode, filter, activeRegion, query, savedScope]);
 
   const visibleArticles = useMemo(() => {
     return filtered.slice(0, displayLimit);
@@ -1963,6 +2061,7 @@ export default function App() {
   // The newspaper front page owns the unfiltered grid view once the first
   // progressive batch arrives (>= 5 stories), preventing a grid-to-hero layout jump.
   const showFrontPageHero =
+    !showHeadlineView &&
     !(loading && articles.length === 0) &&
     viewMode === 'front' &&
     filter === 'all' &&
@@ -2067,12 +2166,17 @@ export default function App() {
     [readerArticle, effectiveClusters, articleClusters]
   );
 
+  // Opening an unread story removes it from the queue in the background.
+  // Keep the order active when the reader opened so Next still works.
+  const savedReaderQueue = useRef<Article[] | null>(null);
+  const readerList = savedReaderQueue.current || filtered;
   const readerIndex = useMemo(
-    () => (readerArticle ? filtered.findIndex(a => a.id === readerArticle.id) : -1),
-    [readerArticle, filtered]
+    () => (readerArticle ? readerList.findIndex(a => a.id === readerArticle.id) : -1),
+    [readerArticle, readerList]
   );
 
   const handleCloseReader = useCallback(() => {
+    savedReaderQueue.current = null;
     setStoryPage(false);
     setReaderArticle(null);
   }, []);
@@ -2082,20 +2186,22 @@ export default function App() {
   }, []);
 
   const handleOpenReader = useCallback((article: Article) => {
+    savedReaderQueue.current = filter === 'saved' && savedScope === 'unread' && filtered.some(item => item.id === article.id)
+      ? filtered : null;
     setReaderArticle(article);
-  }, []);
+  }, [filter, savedScope, filtered]);
 
   const handlePrevReader = useCallback(() => {
     if (readerIndex > 0) {
-      setReaderArticle(filtered[readerIndex - 1]);
+      setReaderArticle(readerList[readerIndex - 1]);
     }
-  }, [readerIndex, filtered]);
+  }, [readerIndex, readerList]);
 
   const handleNextReader = useCallback(() => {
-    if (readerIndex >= 0 && readerIndex < filtered.length - 1) {
-      setReaderArticle(filtered[readerIndex + 1]);
+    if (readerIndex >= 0 && readerIndex < readerList.length - 1) {
+      setReaderArticle(readerList[readerIndex + 1]);
     }
-  }, [readerIndex, filtered]);
+  }, [readerIndex, readerList]);
 
   // Feature 6: Global Power-User Keyboard Navigation
   const kbStateRef = useRef({
@@ -2114,6 +2220,7 @@ export default function App() {
     mode,
     savedIds,
     toggleSaveArticle,
+    handleOpenReader,
     handleMarkCaughtUp,
     handleModeSwitch: (m: AppMode) => {},
     toggleViewMode,
@@ -2134,6 +2241,7 @@ export default function App() {
     mode,
     savedIds,
     toggleSaveArticle,
+    handleOpenReader,
     handleMarkCaughtUp,
     handleModeSwitch,
     toggleViewMode,
@@ -2141,9 +2249,11 @@ export default function App() {
 
   useEffect(() => {
     const onGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
 
       const target = e.target as HTMLElement | null;
+      // The J/K story shortcut must not steal Enter from a real card, link, or disclosure.
+      if (e.key === 'Enter' && target?.closest('button, a[href], summary, [role="button"], [role="tab"]')) return;
       const isInput =
         target &&
         (target.tagName === 'INPUT' ||
@@ -2235,7 +2345,7 @@ export default function App() {
       } else if (e.key === 'Enter' || keyLower === 'o') {
         if (st.focusedIdx !== null && st.visibleArticles[st.focusedIdx]) {
           e.preventDefault();
-          setReaderArticle(st.visibleArticles[st.focusedIdx]);
+          st.handleOpenReader(st.visibleArticles[st.focusedIdx]);
         }
       } else if (keyLower === 's') {
         const targetArt = st.focusedIdx !== null ? st.visibleArticles[st.focusedIdx] : st.visibleArticles[0];
@@ -2254,7 +2364,7 @@ export default function App() {
         const targetArt = st.focusedIdx !== null ? st.visibleArticles[st.focusedIdx] : st.visibleArticles[0];
         if (targetArt) {
           e.preventDefault();
-          setReaderArticle(targetArt);
+          st.handleOpenReader(targetArt);
           window.setTimeout(() => {
             window.dispatchEvent(new CustomEvent('hattys-toggle-reader-speech'));
           }, 260);
@@ -2432,7 +2542,7 @@ export default function App() {
               copiedId={copiedId}
               marketQuotes={marketQuotes}
               articleIndex={readerIndex}
-              totalCount={filtered.length}
+              totalCount={readerList.length}
               userVote={readerArticle ? pulseVotes[readerArticle.id] || null : null}
               liveCrowd={readerArticle ? livePulseCounts[readerArticle.id] || null : null}
               hasTopOverlay={Boolean(snapshotArticle) || perspectiveModalOpen || showShortcutsModal}
@@ -2502,7 +2612,7 @@ export default function App() {
         />
 
         {/* Dedicated Top Ticker Strip (Stays Stuck with Header on Scroll — Clickable Pills Filter Feed!) */}
-        <div hidden={!showMarkets} id="top-sub-bar" className="relative z-10 py-1 px-3 sm:px-4 bg-[var(--bg2)] border-b border-[var(--border)]">
+        <div hidden={!showMarkets || showHeadlineView} id="top-sub-bar" className="relative z-10 py-1 px-3 sm:px-4 bg-[var(--bg2)] border-b border-[var(--border)]">
           <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
             <div className="flex-1 min-w-0 overflow-hidden">
               <div className={mode === 'crypto' ? 'block' : 'hidden'}>
@@ -2526,7 +2636,7 @@ export default function App() {
             </div>
 
             {/* Feature 5: Compact Macro Catalyst Countdown Pill (Crypto + World - isolated 1s timer) */}
-            {nearestCatalyst && (
+            {nearestCatalyst && !showHeadlineView && (
               <CatalystCountdownPill
                 catalyst={nearestCatalyst}
                 mode={mode}
@@ -2538,7 +2648,7 @@ export default function App() {
       </div>
 
       {/* Main Stream Area */}
-      <main tabIndex={-1} inert={storyPage && !!readerArticle} id="main-feed" className="max-w-[1440px] mx-auto my-4 sm:my-6 px-3 sm:px-4">
+      <main tabIndex={-1} inert={storyPage && !!readerArticle} id="main-feed" data-headline-mode={showHeadlineView || undefined} className="max-w-[1440px] mx-auto my-4 sm:my-6 px-3 sm:px-4">
         <AlertBanner alerts={alerts}/>
         {missingStory !== null && (
           <div className="mb-3 flex flex-wrap gap-3 items-center p-3 rounded-xl border border-[var(--border)] text-sm" role="status">
@@ -2555,30 +2665,41 @@ export default function App() {
             }}>Dismiss</button>
           </div>
         )}
-        <ReaderGoals goals={goals} temporary={temporary} saved={modeSavedArticles.length} installed={isInstalled}
-          install={()=>setShowInstallModal(true)} openSaved={()=>{setQuery('');handleSetFilter('saved')}}/>
         <div className="edition-head">
-          <div>
+          <div className="edition-heading">
             <div className="edition-date">{new Date().toLocaleDateString('en-US', {weekday:'long', month:'long', day:'numeric', year:'numeric'})}</div>
             <h2>{query ? 'Search results' : filter === 'saved' ? 'Saved stories' : filter === 'history' ? 'Reading history' : filter === 'radar' ? 'My Desk' : tech?'AI & Technology':mode === 'world' ? 'World news' : 'Crypto news'}</h2>
           </div>
-          <div className="edition-health">
+          {headlineAvailable && (
+            <button type="button" className="press-tools headline-toggle" aria-pressed={showHeadlineView}
+              onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation(); }}
+              onClick={() => chooseHeadlineMode(!headlineMode)}>Headline mode</button>
+          )}
+          <div className="edition-quick">
+            <SavedStoriesShortcut saved={modeSavedArticles.length} openSaved={()=>{setQuery('');handleSetFilter('saved')}}/>
+            <button className="press-tools" type="button" aria-controls="press-controls" aria-expanded={showTools} aria-label="Topics & layout"
+              onClick={()=>setShowTools(!showTools)}><span className="edition-tools-label">Topics &amp; layout</span><span className="edition-tools-short" aria-hidden="true">Topics</span> <span aria-hidden="true">{showTools?'-':'+'}</span></button>
+          </div>
+          <SourceHealth entries={sourceHealth} loading={syncing} retry={handleManualRefresh}
+            coverage={new Set(currentModeArticles.map(article => article.src))}/>
+        </div>
+        <div id="press-controls" hidden={!showTools}>
+          <div className="edition-health edition-more-tools">
             {mode==='crypto'&&<button type="button" className="press-tools" aria-expanded={portfolio} aria-controls="my-portfolio" onClick={()=>setPortfolio(!portfolio)}>Portfolio</button>}
             <StoryWatch watch={watch} articles={currentModeArticles} onRead={handleOpenReader} onCompare={handleOpenPerspective}/>
-            <button className="press-tools" type="button" aria-controls="press-controls" aria-expanded={showTools}
-              onClick={()=>setShowTools(!showTools)}>Topics &amp; layout <span aria-hidden="true">{showTools?'-':'+'}</span></button>
+            <ReaderGoals goals={goals} temporary={temporary}/>
           </div>
-        </div>
-        {mode==='crypto'&&<div id="my-portfolio">{portfolio&&<Suspense fallback={<p>Loading portfolio…</p>}><Portfolio/></Suspense>}</div>}
-        <div id="press-controls" hidden={!showTools}>
+          {mode==='crypto'&&<div id="my-portfolio">{portfolio&&<Suspense fallback={<p>Loading portfolio…</p>}><Portfolio/></Suspense>}</div>}
           <div className="edition-actions">
-            <button className="edition-toggle" type="button" aria-pressed={showMarkets} aria-controls="top-sub-bar" onClick={() => {
+            <button className="edition-toggle" type="button" aria-pressed={showMarkets} aria-controls="top-sub-bar"
+              title={showHeadlineView ? 'Headline mode temporarily hides the market ticker' : undefined}
+              disabled={showHeadlineView} onClick={() => {
               setShowMarkets(!showMarkets);
               try { localStorage.setItem('hattys_hide_ticker', showMarkets ? '1' : '0'); } catch {}
-            }}>{showMarkets ? 'Hide ticker' : 'Show ticker'}</button>
+            }}>{showHeadlineView ? 'Ticker hidden in Headline mode' : showMarkets ? 'Hide ticker' : 'Show ticker'}</button>
             <div className="edition-views" role="group" aria-label="Reading layout">
               {(['front', 'grid', 'wire'] as const).map(layout => (
-                <button type="button" key={layout} aria-pressed={layout === viewMode} onClick={() => {
+                <button type="button" key={layout} aria-pressed={!showHeadlineView && layout === viewMode} onClick={() => {
                   chooseLayout(layout);
                   if (layout === 'front') {
                     setQuery(''); setFilter('all'); setActiveRegion('all'); setDisplayLimit(24);
@@ -2588,11 +2709,6 @@ export default function App() {
             </div>
           </div>
         <div className="edition-health feed-summary">
-          <span className={syncing || received !== feedTotal ? 'text-amber-500' : 'text-emerald-500'} aria-hidden="true">●</span>
-          <span role="status">{syncing ? 'Checking ' + feedTotal + ' news feeds…' : feedStatus(received ?? 0, feedTotal, articles.length > 0, lastSync)}</span>
-          {!syncing && received !== feedTotal && (
-            <button type="button" className="underline px-2 py-1" onClick={handleManualRefresh}>Retry</button>
-          )}
           <button type="button" aria-expanded={showDetails} aria-controls="feed-details" onClick={() => setShowDetails(!showDetails)}>{showDetails ? 'Less detail' : filtered.length + ' stories · Details'}</button>
         </div>
 
@@ -2612,7 +2728,7 @@ export default function App() {
           radarTermsCount={radarTerms.length}
           savedArticles={modeSavedArticles}
           readHistoryCount={modeReadHistory.length}
-          showBrief={showFrontPageHero ? showFullBrief : showBrief}
+          showBrief={!showHeadlineView && (showFrontPageHero ? showFullBrief : showBrief)}
           signalOnly={signalOnly}
           hiddenFluffCount={hiddenFluffCount}
           groupDuplicates={groupDuplicates}
@@ -2621,7 +2737,15 @@ export default function App() {
           onSetFilter={handleSetFilter}
           onSetRegion={setActiveRegion}
           onSelectTrendingTopic={handleTickerSelectSymbol}
-          onToggleBrief={showFrontPageHero ? () => setShowFullBrief(prev => !prev) : toggleBrief}
+          onToggleBrief={showHeadlineView ? () => {
+            chooseHeadlineMode(false);
+            if (viewMode === 'front' && filter === 'all' && activeRegion === 'all' && !query &&
+                visibleArticles.length >= FRONT_PAGE_MIN_STORY_COUNT) {
+              setShowFullBrief(true);
+            } else if (!showBrief) {
+              toggleBrief();
+            }
+          } : showFrontPageHero ? () => setShowFullBrief(prev => !prev) : toggleBrief}
           onToggleSignalOnly={toggleSignalOnly}
           onToggleGroupDuplicates={toggleGroupDuplicates}
           onPlaySavedQueue={handlePlaySavedQueue}
@@ -2629,13 +2753,12 @@ export default function App() {
 
         </div>
         {refreshToast && <div role="status" className="edition-notice">{refreshToast.message}</div>}
-        {!showTools && !syncing && received===0 && <div className="edition-notice" role="status">Feeds unavailable. <button onClick={handleManualRefresh}>Retry</button></div>}
         <div id="hub-start" style={{scrollMarginTop:'180px'}}/>
         {hub&&<Suspense fallback={<p role="status">Loading panel…</p>}>
           <EditionHub view={hub} navigate={navigateHub} articles={currentModeArticles} alerts={alerts} pass={()=>credit('lesson')}
             pinned={dashboardSettings.pinnedSources||[]} pin={handleTogglePinSource} onRead={handleOpenReader}/>
         </Suspense>}
-        {!showFrontPageHero&&!hub&&<div className="desk-tools hub-links">
+        {!showFrontPageHero&&!hub&&(!showHeadlineView||showTools)&&<div className="desk-tools hub-links">
           {mode==='crypto'&&<button onClick={()=>navigateHub('markets')}>Watchlist</button>}
           <button onClick={()=>navigateHub('sources')}>Sources</button><button onClick={()=>navigateHub('learn')}>Learn With Hatty</button>
         </div>}
@@ -2661,7 +2784,7 @@ export default function App() {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setFilter('saved')}
+                    onClick={() => handleSetFilter('saved')}
                     className={`px-3 py-1 rounded-lg font-mono text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
                       filter === 'saved'
                         ? 'bg-amber-500 text-black border-amber-400 shadow-sm'
@@ -2700,9 +2823,13 @@ export default function App() {
           )}
         </AnimatePresence>
 
+        {filter === 'saved' && <SavedStoryToolbar organization={savedOrganization} scope={savedScope}
+          onScope={setSavedScope} allCount={modeSavedArticles.length}
+          unreadCount={modeSavedArticles.length - modeSavedReadIds.size} collectionCounts={savedCollectionCounts} />}
+
         {/* Feature 1 (Decluttered Fold): Only show standalone Catch Me Up banner when Brief is collapsed OR when Catch-Up filter is active */}
         <AnimatePresence initial={false}>
-          {!showFrontPageHero && (!showBrief || filter === 'catchup') &&
+          {!showHeadlineView && !showFrontPageHero && (!showBrief || filter === 'catchup') &&
             !catchUpDismissed &&
             catchUpDigest.newCount > 0 &&
             filter !== 'saved' &&
@@ -2918,7 +3045,7 @@ export default function App() {
         </AnimatePresence>
 
         {/* 60-Second Morning Brief & 24h Market Call (always opens directly under toolbar when toggled) */}
-        {(showFrontPageHero ? showFullBrief : showBrief) && (
+        {!showHeadlineView && (showFrontPageHero ? showFullBrief : showBrief) && (
           <div id="full-brief" className="scroll-mt-24">
             <Suspense fallback={<p role="status">Loading the full briefing...</p>}>{morningBriefPanel}</Suspense>
           </div>
@@ -3082,12 +3209,12 @@ export default function App() {
                 }`}
                 title={
                   marketMeta.error || marketMeta.okCount === 0
-                    ? 'The delayed market feed returned no prices. Crypto may still stream live from Coinbase; everything else shows —.'
+                    ? 'The delayed market feed is unavailable. Earlier quotes may still be visible and should not be read as current; crypto may still stream from Coinbase.'
                     : `Delayed market data · ${marketMeta.okCount} symbols · as of ${new Date(marketMeta.asOf!).toLocaleString()}`
                 }
               >
                 {marketMeta.error || marketMeta.okCount === 0
-                  ? 'MARKET BOARD UNAVAILABLE'
+                  ? 'MARKET REFRESH UNAVAILABLE'
                   : `DELAYED · ${new Date(marketMeta.asOf!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
               </span>
             )}
@@ -3183,11 +3310,15 @@ export default function App() {
 
         {/* Feature 2: Newspaper front page (lead, latest rail, brief, more stories and section band) */}
         {(() => {
+          const headlineLead = showHeadlineView ? visibleArticles[0] : undefined;
           return (
             <>
               {showFrontPageHero && (
                 <>
                   <FrontPageHero order={settings.prefs.order}
+                    quickVotes={<StoryVoteButtons placement="desktop"
+                      pulse={computeStoryPulse(visibleArticles[0], mode, pulseVotes[visibleArticles[0].id] || null, livePulseCounts[visibleArticles[0].id])}
+                      onVote={direction => handleVotePulse(visibleArticles[0].id, direction)} />}
                     readerPoll={<ReaderPoll key={mode} article={visibleArticles[0]} mode={mode}
                       vote={pulseVotes[visibleArticles[0].id] || null} votes={livePulseCounts[visibleArticles[0].id]}
                       onVote={handleVotePulse} stats={dailyCallStats} crowd={dailyCallCrowd}
@@ -3226,6 +3357,25 @@ export default function App() {
                 </>
               )}
 
+              {headlineLead && (
+                <section className="headline-lead" aria-label="Top headline">
+                  <ArticleCard
+                    article={headlineLead} mode={mode} idx={0} headlineView isDark={isDark}
+                    isSaved={savedIds.has(headlineLead.id)} isRead={readIds.has(headlineLead.id)}
+                    isNew={headlineLead.date.getTime() > lastVisitTime} isFocused={focusedIdx === 0}
+                    isPinnedSource={pinnedSourcesSet.has(headlineLead.src.toLowerCase())}
+                    showBlindspotBadge={activeRegion === 'blindspot'}
+                    copiedId={copiedId} dashboardSettings={dashboardSettings} marketQuotes={marketQuotes}
+                    relatedSources={effectiveClusters.get(headlineLead.id) || EMPTY_RELATED} searchQuery={query}
+                    userVote={pulseVotes[headlineLead.id] || null} liveCrowd={livePulseCounts[headlineLead.id] || null}
+                    onVotePulse={handleVotePulse} onOpenSnapshot={handleOpenSnapshot}
+                    onToggleSave={toggleSaveArticle} onCopyLink={handleCopyLink} onSetQuery={setQuery}
+                    onOpenPerspective={handleOpenPerspective} onOpenArticle={handleOpenReader}
+                    onTogglePinSource={handleTogglePinSource} onMuteSource={handleMuteSource}
+                  />
+                </section>
+              )}
+
               {/* Top Sponsored Ad Unit (Affizy Responsive: Desktop = 970x250 Billboard [Zone 1021], Mobile/Tablet = 480x320 [Zone 1007]) */}
               {isDesktop ? (
                 <AffizyAdUnit zoneId="1021" bannerSize="970x250" maxWidth="max-w-[1020px]" />
@@ -3255,7 +3405,7 @@ export default function App() {
                     {filter === 'saved'
                       ? modeSavedArticles.length === 0
                         ? 'NO SAVED STORIES YET'
-                        : 'NO SAVED STORIES MATCH'
+                        : query ? 'NO SAVED STORIES MATCH' : savedScope === 'unread' ? 'YOU’RE CAUGHT UP' : savedScope.startsWith('collection:') ? 'THIS COLLECTION IS EMPTY' : 'NO SAVED STORIES MATCH'
                       : filter === 'history'
                         ? modeReadHistory.length === 0
                           ? 'NO RECENTLY READ STORIES YET'
@@ -3270,7 +3420,10 @@ export default function App() {
                     {filter === 'saved'
                       ? modeSavedArticles.length === 0
                         ? 'Tap the bookmark icon on any dispatch to save it to your personal Read-Later queue.'
-                        : 'No saved stories match your current search or filters. Clear the search to see your full Read-Later queue.'
+                        : query ? 'No saved stories match this search. Clear it to see the current queue.'
+                          : savedScope === 'unread' ? 'Open All saved to revisit stories or mark one unread.'
+                            : savedScope.startsWith('collection:') ? 'Open All saved, then use Organize on a story to add it to this collection.'
+                              : 'No stories are saved in this view.'
                       : filter === 'history'
                         ? modeReadHistory.length === 0
                           ? 'Click any headline to open it in the Terminal Reader Drawer — stories you read will appear here automatically.'
@@ -3302,7 +3455,7 @@ export default function App() {
                     </button>
                   </div>
                 </div>
-              ) : viewMode === 'wire' ? (
+              ) : !showHeadlineView && viewMode === 'wire' ? (
                 <>
                   {/* Feature 2: High-Density Terminal Wire Stream View */}
                   <Suspense
@@ -3315,7 +3468,8 @@ export default function App() {
                       mode={mode}
                       isDark={isDark}
                       savedIds={savedIds}
-                      readIds={readIds}
+                      readIds={filter === 'saved' ? modeSavedReadIds : readIds}
+                      renderSavedActions={filter === 'saved' ? renderSavedActions : undefined}
                       copiedId={copiedId}
                       focusedIdx={focusedIdx}
                       pulseVotes={pulseVotes}
@@ -3354,8 +3508,8 @@ export default function App() {
                 /* Article Grid */
                 <>
                   {(() => {
-                    const gridStartOffset = showFrontPageHero ? FRONT_PAGE_STORY_COUNT : 0;
-                    const gridArticles = showFrontPageHero ? visibleArticles.slice(FRONT_PAGE_STORY_COUNT) : visibleArticles;
+                    const gridStartOffset = headlineLead ? 1 : showFrontPageHero ? FRONT_PAGE_STORY_COUNT : 0;
+                    const gridArticles = visibleArticles.slice(gridStartOffset);
                     const sponsoredCardIndex =
                       gridArticles.length >= 4
                         ? 3
@@ -3364,25 +3518,25 @@ export default function App() {
                           : -1;
 
                     return (
-                      <div id="grid" className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${dashboardSettings.cardDensity === 'compact' ? 'gap-3.5' : 'gap-5'}`}>
+                      <div id="grid" ref={matchSponsoredCard} className={showHeadlineView ? 'headline-grid' : `grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${dashboardSettings.cardDensity === 'compact' ? 'gap-3.5' : 'gap-5'}`}>
                         {gridArticles.map((a, localIdx) => {
                           const idx = gridStartOffset + localIdx;
                           const isNew = a.date.getTime() > lastVisitTime;
                           const isSaved = savedIds.has(a.id);
                           const relatedSources = effectiveClusters.get(a.id) || EMPTY_RELATED;
-                          const isHero = viewMode === 'front' && !showFrontPageHero && idx === 0 && filter === 'all' && !query;
+                          const isHero = !showHeadlineView && viewMode === 'front' && !showFrontPageHero && idx === 0 && filter === 'all' && !query;
 
-                          return (
-                            <React.Fragment key={a.id || idx}>
+                          const card = (
                               <ArticleCard
                                 article={a}
                                 mode={mode}
                                 idx={idx}
                                 isDark={isDark}
                                 isSaved={isSaved}
-                                isRead={filter !== 'history' && readIds.has(a.id)}
+                                isRead={filter === 'saved' ? savedIsRead(a.id) : filter !== 'history' && readIds.has(a.id)}
                                 isNew={isNew}
                                 isHero={isHero}
+                                headlineView={showHeadlineView}
                                 isFocused={focusedIdx === idx}
                                 isPinnedSource={pinnedSourcesSet.has(a.src.toLowerCase())}
                                 showBlindspotBadge={activeRegion === 'blindspot'}
@@ -3403,6 +3557,11 @@ export default function App() {
                                 onTogglePinSource={handleTogglePinSource}
                                 onMuteSource={handleMuteSource}
                               />
+                          );
+
+                          return (
+                            <React.Fragment key={a.id || idx}>
+                              {filter === 'saved' ? <div className="saved-story-card">{card}{renderSavedActions(a)}</div> : card}
 
                               {/* In-Feed Sponsored Unit (Affizy Zone 1015 - 300x250) - Molds natively into 1 card slot without breaking grid */}
                               {localIdx === sponsoredCardIndex && (
@@ -3475,8 +3634,8 @@ export default function App() {
       <div id="bottom-shell" ref={bottomShellRef} className="fixed bottom-0 left-0 right-0 z-70">
         {/* Desktop-Only Fixed Ticker Strip: hidden on mobile/tablet (<lg) where top ticker + MobileTabBar own the chrome */}
         <div 
-          id="tickers" 
-          className={`hidden lg:block border-t border-[var(--border)] shadow-2xl overflow-hidden lg:pb-[env(safe-area-inset-bottom,0px)] transition-colors duration-300 ${
+          id="tickers"
+          className={`hidden ${showHeadlineView ? '' : 'lg:block'} border-t border-[var(--border)] shadow-2xl overflow-hidden lg:pb-[env(safe-area-inset-bottom,0px)] transition-colors duration-300 ${
             isDark || mode === 'crypto' ? 'bg-[#060608]' : 'bg-[#ffffff]'
           }`}
         >

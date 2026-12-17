@@ -1,6 +1,6 @@
-import { Handler } from "@netlify/functions";
+import type { Handler } from "@netlify/functions";
 
-type Quote = { price: number; change: number };
+type Quote = { price: number; change?: number };
 
 // Every entry must come from a real upstream quote. If a symbol fails we omit it —
 // never substitute a plausible-looking constant, because the client renders these
@@ -63,7 +63,7 @@ function buildMarketPayload(results: Record<string, Quote>) {
   const group = (
     specs: { key: string; quote: string; name?: string; label?: string; digits?: number; thousands?: boolean }[]
   ) => {
-    const out: Record<string, { symbol: string; name?: string; price: number; change24h: number; formatted: string }> = {};
+    const out: Record<string, { symbol: string; name?: string; price: number; change24h?: number; formatted: string }> = {};
     for (const spec of specs) {
       const quote = results[spec.quote];
       if (!quote || !Number.isFinite(quote.price) || quote.price <= 0) {
@@ -75,7 +75,7 @@ function buildMarketPayload(results: Record<string, Quote>) {
         symbol: spec.label ?? spec.key,
         ...(spec.name ? { name: spec.name } : {}),
         price: quote.price,
-        change24h: Number.isFinite(quote.change) ? Number(quote.change.toFixed(2)) : 0,
+        ...(typeof quote.change === 'number' && Number.isFinite(quote.change) ? { change24h: Number(quote.change.toFixed(2)) } : {}),
         formatted: formatPrice(quote.price, spec.digits ?? 2, spec.thousands),
       };
     }
@@ -133,8 +133,8 @@ async function fetchYahooChart(sym: string): Promise<Quote | null> {
       const meta = json.chart?.result?.[0]?.meta;
       if (meta && typeof meta.regularMarketPrice === 'number' && Number.isFinite(meta.regularMarketPrice) && meta.regularMarketPrice > 0) {
         const price = meta.regularMarketPrice;
-        const prev = meta.chartPreviousClose || meta.previousClose || price;
-        return { price, change: prev ? ((price - prev) / prev) * 100 : 0 };
+        const prev = [meta.chartPreviousClose, meta.previousClose].find(value => typeof value === 'number' && Number.isFinite(value) && value > 0);
+        return { price, change: prev ? ((price - prev) / prev) * 100 : undefined };
       }
     } catch {
       // Try next host
@@ -172,7 +172,7 @@ async function fetchQuotes(): Promise<Record<string, Quote>> {
           if (entry && typeof entry.usd === 'number' && Number.isFinite(entry.usd) && entry.usd > 0) {
             const change = typeof entry.usd_24h_change === 'number' && Number.isFinite(entry.usd_24h_change)
               ? entry.usd_24h_change
-              : 0;
+              : undefined;
             results[spec.quote] = { price: entry.usd, change };
           }
         }

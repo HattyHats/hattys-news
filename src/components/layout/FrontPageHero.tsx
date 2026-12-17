@@ -1,17 +1,15 @@
 import {
   Flame,
-  Bookmark,
   Check,
-  BookOpen,
   ExternalLink,
   Share2,
   Radio,
-  GitCommitHorizontal,
   Play,
   Pause,
 } from 'lucide-react';
 import { Article, AppMode, DashboardSettings } from '../../types';
 import { CardImage } from '../cards/CardImage';
+import { StoryCardActions, openStoryFromCard, stopFeedEnter } from '../cards/StoryCardActions';
 import { detectAssetsInArticle, getOutletBadge } from '../../utils/classifier';
 import { formatTimeAgo } from '../../utils/formatters';
 import { CRYPTO_CATEGORIES, WORLD_CATEGORIES } from '../../config/feeds';
@@ -27,6 +25,7 @@ export const FRONT_PAGE_BAND_OFFSET = 10;
 interface FrontPageHeroProps {
   order:string[];
   readerPoll: React.ReactNode;
+  quickVotes?: React.ReactNode;
   leadArticle: Article;
   latestArticles: Article[];
   moreArticles: Article[];
@@ -68,6 +67,7 @@ function isLiveQuote(quote?: { price: number; formatted: string }) {
 export function FrontPageHero({
   order,
   readerPoll,
+  quickVotes,
   leadArticle,
   latestArticles,
   moreArticles,
@@ -105,6 +105,7 @@ export function FrontPageHero({
   const leadWireCount = new Set([leadArticle.src,...leadRelated.map(a=>a.src)]).size;
   const hasLeadWires = leadWireCount > 1;
   const leadSaved = savedIds.has(leadArticle.id);
+  const leadHasDate = Number.isFinite(leadArticle.date.getTime()) && leadArticle.date.getTime() > 0;
   const leadIsNew = leadArticle.date.getTime() > lastVisitTime;
   const leadGlowClass =
     focusedIdx === 0
@@ -143,17 +144,13 @@ export function FrontPageHero({
         {/* Lead story (row 1, left) */}
         <article
           data-article-idx={0}
-          className={`relative overflow-hidden rounded-2xl border bg-[var(--surface)] transition-shadow lg:col-start-1 lg:row-start-1 ${leadGlowClass}`}
+          aria-labelledby="lead-headline"
+          onKeyDown={stopFeedEnter}
+          onClick={event => openStoryFromCard(event, () => onOpenArticle(leadArticle))}
+          className={`story-scan-lead relative overflow-hidden rounded-2xl border bg-[var(--surface)] transition-shadow lg:col-start-1 lg:row-start-1 ${leadGlowClass}`}
         >
           <div className="edition-photo relative h-[228px] overflow-hidden bg-[#0c0c10] sm:h-[300px] lg:h-[360px]">
             <CardImage key={leadArticle.id} article={leadArticle} mode={leadMode} priority={true} />
-
-            <button
-              type="button"
-              onClick={() => onOpenArticle(leadArticle)}
-              aria-label={`Read lead story: ${leadArticle.title}`}
-              className="absolute inset-0 z-[1] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
-            />
 
             <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-1.5">
               <span className="inline-flex h-6 items-center gap-1.5 rounded bg-[var(--accent)] px-2 font-mono text-[8.5px] font-bold uppercase tracking-[0.1em] text-white shadow-lg">
@@ -162,37 +159,7 @@ export function FrontPageHero({
               </span>
             </div>
 
-            <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onToggleSave(leadArticle)}
-                aria-pressed={leadSaved}
-                aria-label={leadSaved ? 'Remove lead story from saved' : 'Save lead story'}
-                title={leadSaved ? 'Remove from Saved' : 'Save lead story'}
-                className={`flex h-10 w-10 items-center justify-center rounded-full backdrop-blur-sm transition-colors cursor-pointer ${
-                  leadSaved
-                    ? 'bg-amber-500 text-black shadow-lg'
-                    : 'bg-black/65 text-gray-200 hover:bg-black hover:text-white'
-                }`}
-              >
-                <Bookmark className={`h-3.5 w-3.5 ${leadSaved ? 'fill-black' : ''}`} />
-              </button>
-              <button
-                type="button"
-                onClick={() => onCopyLink(leadArticle.id, leadArticle.link)}
-                aria-label={copiedId === leadArticle.id ? 'Lead story link copied' : 'Copy lead story link'}
-                title="Copy story link"
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-black/65 text-gray-200 backdrop-blur-sm transition-colors hover:bg-black hover:text-white cursor-pointer"
-              >
-                {copiedId === leadArticle.id ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                ) : (
-                  <Share2 className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
-
-            <div className="lead-copy pointer-events-none absolute inset-x-0 bottom-0 z-[2] px-4 pb-4 sm:px-5 sm:pb-5">
+            <div className="lead-copy absolute inset-x-0 bottom-0 z-[2] px-4 pb-4 sm:px-5 sm:pb-5">
               <div
                 className={`mb-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.14em] ${
                   isWorldMode ? 'text-blue-200' : 'text-red-200'
@@ -201,7 +168,9 @@ export function FrontPageHero({
                 {leadCat.label} · {leadMode === 'world' ? 'GLOBAL DESK' : 'CRYPTO DESK'}
               </div>
               <h1 id="lead-headline" className="lead-title max-w-[900px] text-[23px] font-extrabold leading-[1.08] tracking-[-0.015em] text-white [text-shadow:0_3px_24px_rgba(0,0,0,0.65)] sm:text-[30px] lg:text-[38px]">
-                {leadArticle.title}
+                <button type="button" className="story-headline-read story-lead-read" onClick={() => onOpenArticle(leadArticle)}>
+                  <span>{leadArticle.title}</span>
+                </button>
               </h1>
               <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[8.5px] uppercase tracking-[0.06em] text-white/75 sm:text-[9.5px]">
                 <span className="inline-flex items-center gap-1 rounded border border-white/25 bg-white/10 px-1.5 py-0.5 font-bold text-white">
@@ -209,11 +178,14 @@ export function FrontPageHero({
                   <span>{leadOutlet.name}</span>
                 </span>
                 <span className="opacity-40">·</span>
-                <span>{formatTimeAgo(leadArticle.date)}</span>
+                <time dateTime={leadHasDate ? leadArticle.date.toISOString() : undefined}
+                  title={leadHasDate ? leadArticle.date.toLocaleString() : 'Publication time unavailable'}>
+                  {formatTimeAgo(leadArticle.date)}
+                </time>
                 {leadIsNew && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
                 <span className="opacity-40">·</span>
                 <span className="text-emerald-300">
-                  {hasLeadWires ? `${leadWireCount} SOURCES` : '1 SOURCE'}
+                  {hasLeadWires ? `${leadRelated.length + 1} linked reports` : '1 report'}
                 </span>
               </div>
             </div>
@@ -225,90 +197,62 @@ export function FrontPageHero({
                 `Open the story from ${leadOutlet.name} to read more.`}
             </p>
 
-            {leadAssets.length > 0 && (
-              <div className="mb-3 flex flex-wrap items-center gap-1.5">
-                {leadAssets.slice(0, 3).map(asset => {
-                  const isUp = (asset.change24h ?? 0) >= 0;
-                  const isActive = searchQuery.toLowerCase() === asset.symbol.toLowerCase();
-                  return (
-                    <button
-                      key={asset.id}
-                      type="button"
-                      onClick={() =>
-                        onSetQuery(prev => (prev.toLowerCase() === asset.symbol.toLowerCase() ? '' : asset.symbol))
-                      }
-                      className={`inline-flex min-h-10 items-center gap-1 rounded-md border px-2 font-mono text-[10.5px] font-bold transition-colors cursor-pointer ${
-                        isActive
-                          ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
-                          : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink)] hover:border-[var(--accent)]/50'
-                      }`}
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: asset.color }} />
-                      <span>${asset.symbol}</span>
-                      {asset.formatted && <span className="font-normal opacity-80">{asset.formatted}</span>}
-                      {typeof asset.change24h === 'number' && (
-                        <span className={`text-[9.5px] ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {isUp ? '▲' : '▼'}
-                          {Math.abs(asset.change24h).toFixed(1)}%
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onOpenArticle(leadArticle)}
-                className="rbtn min-h-11 flex-1 cursor-pointer px-4 text-[11px] sm:flex-none"
-              >
-                <BookOpen className="h-3.5 w-3.5" />
-                <span>READ FULL STORY</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onToggleSave(leadArticle)}
-                aria-pressed={leadSaved}
-                className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 font-mono text-[10px] font-bold tracking-[0.06em] transition-colors cursor-pointer ${
-                  leadSaved
-                    ? 'border-amber-500/60 bg-amber-500/15 text-amber-400'
-                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink-muted)] hover:border-[var(--accent)]/50 hover:text-[var(--ink)]'
-                }`}
-              >
-                <Bookmark className={`h-3.5 w-3.5 ${leadSaved ? 'fill-amber-400' : ''}`} />
-                <span>{leadSaved ? 'SAVED' : 'SAVE'}</span>
-              </button>
-
-              <a
-                href={leadArticle.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-[10px] font-bold text-[var(--ink-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--ink)]"
-                title={`Open original story on ${leadOutlet.name}`}
-                aria-label={`Open original story on ${leadOutlet.name}`}
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">SOURCE</span>
-              </a>
-
-              {hasLeadWires && (
-                <button
-                  type="button"
-                  onClick={() => onOpenPerspective(leadArticle, leadRelated, 'compare')}
-                  className="ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 font-mono text-[9px] font-bold tracking-[0.06em] text-emerald-400 transition-colors hover:bg-emerald-500/20 cursor-pointer"
-                  title={`Compare coverage across ${leadWireCount} outlets`}
-                >
-                  <Radio className="h-3.5 w-3.5" />
-                  <span>Compare {leadWireCount} sources</span>
-                  <GitCommitHorizontal className="h-3.5 w-3.5" />
+            <StoryCardActions key={leadArticle.id} saved={leadSaved} onSave={() => onToggleSave(leadArticle)} desktopVotes={quickVotes}
+              priorityAction={hasLeadWires && (
+                <button type="button" className="story-card-compare"
+                  onClick={() => onOpenPerspective(leadArticle, leadRelated, 'compare')}>
+                  <Radio aria-hidden="true" size={15} />
+                  Compare coverage
                 </button>
               )}
-            </div>
+            >
+              <div className="story-card-secondary">
+                <a href={leadArticle.link} target="_blank" rel="noopener noreferrer" title={`Open original story on ${leadOutlet.name}`}>
+                  <ExternalLink aria-hidden="true" size={14} /> Original story
+                </a>
+                <button type="button" onClick={() => onCopyLink(leadArticle.id, leadArticle.link)}>
+                  {copiedId === leadArticle.id ? <Check aria-hidden="true" size={14} /> : <Share2 aria-hidden="true" size={14} />}
+                  {copiedId === leadArticle.id ? 'Link copied' : 'Copy link'}
+                </button>
+              </div>
+              {(leadAssets.length > 0 || readerPoll) && <details className="story-card-extra">
+                <summary>Story tools</summary>
+                {leadAssets.length > 0 && (
+                <div className="story-card-secondary" role="group" aria-label="Related market topics">
+                  {leadAssets.slice(0, 3).map(asset => {
+                    const isUp = (asset.change24h ?? 0) >= 0;
+                    const isActive = searchQuery.toLowerCase() === asset.symbol.toLowerCase();
+                    return (
+                      <button
+                        key={asset.id}
+                        type="button"
+                        onClick={() =>
+                          onSetQuery(prev => (prev.toLowerCase() === asset.symbol.toLowerCase() ? '' : asset.symbol))
+                        }
+                        className={`inline-flex min-h-10 items-center gap-1 rounded-md border px-2 font-mono text-[10.5px] font-bold transition-colors cursor-pointer ${
+                          isActive
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                            : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink)] hover:border-[var(--accent)]/50'
+                        }`}
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: asset.color }} />
+                        <span>${asset.symbol}</span>
+                        {asset.formatted && <span className="font-normal opacity-80">{asset.formatted}</span>}
+                        {typeof asset.change24h === 'number' && (
+                          <span className={`text-[9.5px] ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {isUp ? '▲' : '▼'}
+                            {Math.abs(asset.change24h).toFixed(1)}%
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+                {readerPoll}
+              </details>}
+            </StoryCardActions>
           </div>
-          {readerPoll}
         </article>
 
         {/* Right rail: latest, brief, markets (desktop rows 1-3) */}
@@ -515,21 +459,17 @@ export function FrontPageHero({
                   <article
                     key={article.id}
                     data-article-idx={articleIdx}
+                    onKeyDown={stopFeedEnter}
                     className={`flex flex-col overflow-hidden rounded-xl border bg-[var(--surface)] transition-colors ${
                       focusedIdx === articleIdx
                         ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]'
                         : 'border-[var(--border)] hover:border-[var(--accent)]/45'
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => onOpenArticle(article)}
-                      aria-label={`Read story: ${article.title}`}
-                      className="relative block h-[118px] w-full cursor-pointer overflow-hidden"
-                    >
+                    <div className="relative block h-[118px] w-full overflow-hidden" aria-hidden="true">
                       <CardImage article={article} mode={article.mode || mode} />
                       <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 to-transparent" />
-                    </button>
+                    </div>
                     <div className="flex flex-1 flex-col gap-1.5 p-3">
                       <span className="font-mono text-[8px] font-bold uppercase tracking-[0.12em] text-[var(--accent-b)]">
                         {cat.label}

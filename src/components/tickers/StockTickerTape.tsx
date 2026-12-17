@@ -74,7 +74,7 @@ export const StockTickerTape = memo(function StockTickerTape({
           price: match.price ?? item.price,
           change24h: Number.isFinite(match.change24h)
             ? match.change24h
-            : (item.price > 0 && Number.isFinite(item.change24h) ? item.change24h : Number.NaN),
+            : Number.NaN,
           formatted: match.formatted ?? item.formatted
         };
       });

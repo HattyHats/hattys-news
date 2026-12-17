@@ -89,3 +89,28 @@
  .poll-nav{gap:12px}
  .reader-poll button{font-size:12px}
 }
+/* Keep the title, view switch and quick actions in one compact masthead. */
+#main-feed .edition-head{position:relative;gap:6px;margin-bottom:10px}
+#main-feed .edition-heading{min-width:0;flex:1 1 auto;margin-inline-end:auto}
+#main-feed .edition-heading h2{font-size:clamp(22px,2.4vw,34px);margin-block:0}
+#main-feed .edition-quick{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#main-feed .edition-head .edition-quick button.press-tools,
+#main-feed .edition-head button.press-tools.headline-toggle{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;min-height:36px;font-size:.75rem;white-space:nowrap}
+#main-feed .edition-more-tools{margin-bottom:6px;align-items:center}
+#main-feed .edition-more-tools .reader-tools{border:0;margin:0}
+#main-feed .edition-more-tools .press-tools{order:0}
+#main-feed[data-headline-mode] .edition-more-tools .reader-tools > details{display:block}
+@media(max-width:720px){
+  #main-feed .edition-head{gap:3px 6px;flex-wrap:wrap}
+  #main-feed .edition-heading{flex:1 1 calc(100% - 126px)}
+  #main-feed .edition-head button.press-tools.headline-toggle{margin-inline-start:auto}
+  #main-feed .edition-head .edition-quick button.press-tools,
+  #main-feed .edition-head button.press-tools.headline-toggle{min-height:44px;padding-inline:7px;font-size:.71rem}
+  #main-feed .edition-quick{margin-inline-end:auto}
+}
+@media(max-width:390px){
+  #main-feed .edition-quick .saved-shortcut svg{display:none}
+}
+
+.edition-tools-short{display:none}
+@media(max-width:360px){.edition-tools-label{display:none}.edition-tools-short{display:inline}}

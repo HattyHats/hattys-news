@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { X, ExternalLink, Clock, Layers, ShieldCheck, CheckCircle2, GitCommitHorizontal, BookOpen, Sparkles, AlertTriangle } from 'lucide-react';
+import { X, ExternalLink, Clock, Layers, GitCommitHorizontal, BookOpen } from 'lucide-react';
 import { Article, AppMode } from '../../types';
 import { formatTimeAgo } from '../../utils/formatters';
 import { buildStoryTimeline } from '../../utils/storyTimeline';
 import { getOutletBadge } from '../../utils/classifier';
-import { analyzeClusterFraming } from '../../utils/framingDiff';
+import { officialWireLink, repeatedWording, sharedWireLinks } from '../../utils/comparisonEvidence';
+import { publisherLink } from '../../utils/feedHealth';
+import './coverageCompare.css';
+import { useReaderDialog } from '../../hooks/useReaderDialog';
 
 interface PerspectiveModalProps {
   isOpen: boolean;
@@ -30,8 +33,8 @@ export function PerspectiveModal({
   mode,
 }: PerspectiveModalProps) {
   const [activeTab, setActiveTab] = useState<'compare' | 'timeline'>(initialTab);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const panelRef = useRef<HTMLDivElement>(null);
+  useReaderDialog(panelRef, Boolean(isOpen && primaryArticle), onClose);
 
   useEffect(() => {
     if (isOpen) {
@@ -39,45 +42,30 @@ export function PerspectiveModal({
     }
   }, [isOpen, initialTab, primaryArticle?.id]);
 
-  // Mobile Background Scroll Lock + Escape key close
-  useEffect(() => {
-    if (!isOpen) return;
-    const originalOverflow = document.body.style.overflow;
-    const originalTouchAction = document.body.style.touchAction;
-    document.body.style.overflow = 'hidden';
-    document.body.style.touchAction = 'none';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
-    };
-    window.addEventListener('keydown', onKeyDown);
-
-    return () => {
-      document.body.style.overflow = originalOverflow;
-      document.body.style.touchAction = originalTouchAction;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [isOpen]);
-
   const timelineNodes = useMemo(() => {
     if (!primaryArticle) return [];
     return buildStoryTimeline(primaryArticle, relatedArticles, allModeArticles);
   }, [primaryArticle, relatedArticles, allModeArticles]);
 
-  const reports = useMemo(
-    () => (primaryArticle ? [primaryArticle, ...relatedArticles] : []),
-    [primaryArticle, relatedArticles]
-  );
+  const reports = useMemo(() => {
+    if (!primaryArticle) return [];
+    const selection = [primaryArticle, ...relatedArticles];
+    const linkedWireReports = new Set(selection.map(article => officialWireLink(article.link)).filter(Boolean));
+    if (!linkedWireReports.size) return selection;
+    const ids = new Set(selection.map(article => article.id));
+    const additional = allModeArticles.filter(article =>
+      article.mode === primaryArticle.mode && !ids.has(article.id) && linkedWireReports.has(officialWireLink(article.link))
+    );
+    return [...selection, ...additional];
+  }, [primaryArticle, relatedArticles, allModeArticles]);
 
   const [pair,setPair]=useState<number[]|null>(null)
   useEffect(()=>setPair(null),[primaryArticle?.id,isOpen])
   const allPerspectives=useMemo(()=>pair&&activeTab==='compare'&&reports[pair[0]]&&reports[pair[1]]?
     [reports[pair[0]],reports[pair[1]]]:reports,[pair,reports,activeTab])
-  // Feature 5: Real Client-Side "Framing & Omission Diff" Engine
-  const outletCount=new Set(allPerspectives.map(a=>a.src)).size;
-  const framingDiff = useMemo(
-    () => analyzeClusterFraming(allPerspectives),
-    [allPerspectives]
-  );
+  const outletCount = new Set(allPerspectives.map(article => article.src)).size;
+  const phrases = useMemo(() => repeatedWording(allPerspectives), [allPerspectives]);
+  const wireLinks = useMemo(() => sharedWireLinks(allPerspectives), [allPerspectives]);
 
   if (!isOpen || !primaryArticle) return null;
 
@@ -94,6 +82,7 @@ export function PerspectiveModal({
 
       {/* Modal Dialog Card */}
       <motion.div
+        ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="perspective-dialog-title" tabIndex={-1}
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -111,17 +100,17 @@ export function PerspectiveModal({
                     : 'bg-red-500/15 border border-red-500/35 text-red-500'
                 }`}>
                   <Layers className="w-3.5 h-3.5 animate-pulse" />
-                  <span>MULTI-WIRE INTELLIGENCE</span>
+                  <span>NEWS COMPARISON</span>
                 </span>
 
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 dark:text-emerald-400 font-mono text-[10px] font-bold">
-                  <CheckCircle2 className="w-3 h-3" />
+                  
                   <span>{outletCount} {outletCount===1?'OUTLET':'OUTLETS'}</span>
                 </span>
               </div>
 
-              <h2 className="font-display text-xl sm:text-2xl lg:text-3xl text-[var(--ink)] tracking-tight truncate">
-                {activeTab === 'timeline' ? 'DEVELOPING STORY TIMELINE' : 'COMPARE COVERAGE & FRAMING'}
+              <h2 id="perspective-dialog-title" className="font-display text-xl sm:text-2xl lg:text-3xl text-[var(--ink)] tracking-tight">
+                {activeTab === 'timeline' ? 'DEVELOPING STORY TIMELINE' : 'COMPARE COVERAGE'}
               </h2>
             </div>
 
@@ -133,6 +122,7 @@ export function PerspectiveModal({
                 onClose();
               }}
               aria-label="Close Comparison Modal"
+              data-reader-dialog-focus
               className="shrink-0 w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 active:scale-95 text-[var(--ink)] flex items-center justify-center transition-all cursor-pointer border border-[var(--border)] shadow-sm touch-manipulation z-30"
             >
               <X className="w-6 h-6" />
@@ -140,10 +130,11 @@ export function PerspectiveModal({
           </div>
 
           {/* Interactive View Switcher: Side-by-Side Outlets vs. Developing Story Timeline */}
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
               onClick={() => setActiveTab('compare')}
+              aria-pressed={activeTab === 'compare'}
               className={`px-3 py-1.5 rounded-lg font-mono text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
                 activeTab === 'compare'
                   ? mode === 'world'
@@ -159,6 +150,7 @@ export function PerspectiveModal({
             <button
               type="button"
               onClick={() => setActiveTab('timeline')}
+              aria-pressed={activeTab === 'timeline'}
               className={`px-3 py-1.5 rounded-lg font-mono text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
                 activeTab === 'timeline'
                   ? mode === 'world'
@@ -168,110 +160,48 @@ export function PerspectiveModal({
               }`}
             >
               <GitCommitHorizontal className="w-3.5 h-3.5" />
-              <span>CHRONOLOGICAL TIMELINE ({timelineNodes.length})</span>
+              <span>TIMELINE ({timelineNodes.length})</span>
             </button>
           </div>
         </div>
 
         {/* Scrollable Content Area */}
         <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4 touch-pan-y touch-scroll scrollbar-thin">
-          {activeTab==='compare' && <section className="headline-clock" aria-label="Publication times">
-            <h3>How the headlines differ</h3>
-            {reports.length>2&&<fieldset className="compare-pair">
-              <button aria-pressed={!!pair} onClick={()=>setPair(pair?null:[0,1])}>{pair?'Show all reports':'Choose two reports'}</button>
-              {pair&&pair.map((value,i)=><label key={i}>Report {i+1}
-                <select value={value} onChange={e=>setPair(pair.map((v,k)=>k===i?Number(e.target.value):v))}>
-                  {reports.map((a,j)=><option key={a.id} disabled={pair[1-i]===j} value={j}>{a.src} · {a.title}</option>)}
+          {activeTab === 'compare' && <>
+            {reports.length > 2 && <fieldset className="headline-clock compare-pair coverage-compare-controls">
+              <button type="button" aria-pressed={!!pair} onClick={() => setPair(pair ? null : [0, 1])}>{pair ? 'Show all reports' : 'Choose two reports'}</button>
+              {pair && pair.map((value, i) => <label key={i}>Report {i + 1}
+                <select value={value} onChange={e => setPair(pair.map((v, k) => k === i ? Number(e.target.value) : v))}>
+                  {reports.map((article, j) => <option key={article.id} disabled={pair[1 - i] === j} value={j}>{article.src} · {article.title}</option>)}
                 </select>
               </label>)}
             </fieldset>}
-            {[...allPerspectives].sort((a,b)=>+a.date- +b.date).map((a,i,sorted)=>
-              <div key={a.id}>
-                <small>{a.src} &middot; {new Date(a.date).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}
-                  {i===0?' / Earliest in this group':' / +'+Math.round((+a.date- +sorted[0].date)/60000)+' min'}</small>
-                <p>{a.title}</p>
-              </div>)}
-          </section>}
-          {/* Wording comparison */}
-          <div className="p-4 rounded-xl border border-[var(--border)] bg-black/[0.03] dark:bg-white/[0.02]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
-              <div className="flex items-start gap-2.5">
-                <div className="p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 shrink-0 mt-0.5">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono text-xs font-black uppercase tracking-wider text-emerald-500 dark:text-emerald-400">
-                      {outletCount} {outletCount===1?'OUTLET':'OUTLETS'} COMPARED
-                    </span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-black/20 dark:bg-white/10 text-[var(--ink-muted)] border border-[var(--border)]">
-                      {timelineNodes.length} TIMELINE EVENTS TRACKED
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[var(--ink-muted)] mt-1 font-sans">
-                    {activeTab === 'timeline'
-                      ? 'Chronological narrative chain: how this developing story broke and evolved across the outlets sampled.'
-                      : 'Matching words show how these reports are written. They cannot establish accuracy or editorial intent.'}
-                  </p>
-                </div>
-              </div>
-
-                {/* Dynamic Consensus Score Gauge Bar */}
-                <div className="sm:text-right shrink-0">
-                  <div className="font-mono text-[10px] text-[var(--ink-muted)] uppercase tracking-wider mb-1">
-                    WORDING OVERLAP
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-24 sm:w-28 h-2 bg-black/20 dark:bg-white/10 rounded-full overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-emerald-500 transition-all duration-500"
-                        style={{ width: `${framingDiff.agreementPct}%` }}
-                      />
-                    </div>
-                    <span
-                      className="font-mono text-xs font-bold text-[var(--ink)]"
-                      title="Average pairwise overlap of figures, percentages, tickers and named entities in the sampled headlines/summaries"
-                    >
-                      {framingDiff.agreementPct > 0 ? `${framingDiff.agreementPct}%` : 'n/a'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Feature 5: Agreed Core Facts Strip */}
-              {framingDiff.sharedFacts.length > 0 && (
-                <div className="flex items-center gap-1.5 pt-2.5 pb-2 border-b border-[var(--border)]/60 flex-wrap">
-                  <span className="text-[10px] font-mono font-black text-emerald-500 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>SHARED TERMS</span>
-                  </span>
-                  {framingDiff.sharedFacts.map((fact) => (
-                    <span
-                      key={fact}
-                      className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300"
-                    >
-                      {fact}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {/* Quick Outlets Verified Strip */}
-            <div className="flex items-center gap-1.5 pt-2.5 flex-wrap">
-              <span className="text-[10px] font-mono font-bold text-[var(--ink-muted)] uppercase tracking-wider">
-                REPORTING DESKS:
-              </span>
-              {Array.from(new Set(timelineNodes.map(n => n.article.src))).map((srcName) => (
-                <span
-                  key={srcName}
-                  className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-black/10 dark:bg-white/10 border border-[var(--border)] text-[var(--ink)]"
-                >
-                  {srcName}
-                </span>
-              ))}
-            </div>
-          </div>
-
+            <section className="coverage-evidence" aria-labelledby="coverage-evidence-title">
+              <h3 id="coverage-evidence-title">Common ground</h3>
+              <p>Compare what these headlines and excerpts say. Matching wording doesn’t verify a claim or show that the reports are independent.</p>
+              {phrases.length > 0 ? <ul>{phrases.slice(0, 2).map(({ wording, reports }) => <li key={wording}>
+                <q>{wording}</q> appears in {reports.map((report, index) => <React.Fragment key={report.id}>
+                  {index > 0 ? ', ' : ''}{publisherLink(report.link)
+                    ? <a href={publisherLink(report.link)} target="_blank" rel="noopener noreferrer">{report.src}</a>
+                    : <span>{report.src}</span>}
+                </React.Fragment>)}
+              </li>)}</ul> : <p>No clear repeated phrase in the available excerpts. That doesn’t mean the reports disagree.</p>}
+              {wireLinks.length > 0 ? <div>
+                <h4>Shared wire reporting</h4>
+                <ul>{wireLinks.map(({ link, wire, reports }) => <li key={link}>
+                  {[...new Set(reports.map(article => article.src))].join(', ')} link to the same <a href={link} target="_blank" rel="noopener noreferrer">{wire} article</a>. This is one linked wire report, not separate confirmation.
+                </li>)}</ul>
+                <p>Independence of any other reports is not verified.</p>
+              </div> : <p>Reporting independence not verified. Similar headlines or different publisher names aren’t proof.</p>}
+              <details>
+                <summary>Publication times</summary>
+                <ul>{[...allPerspectives].sort((a, b) => (a.date.getTime() || Infinity) - (b.date.getTime() || Infinity)).map(article => <li key={article.id}>
+                  {article.src}: {article.date.getTime() > 0 ? <time dateTime={article.date.toISOString()}>{article.date.toLocaleString()}</time> : 'Publication time unavailable'}
+                </li>)}</ul>
+              </details>
+            </section>
+            <h3 className="font-display text-base">How the wording differs</h3>
+          </>}
           {activeTab === 'timeline' ? (
             /* Feature 4: Chronological Developing Story Timeline View */
             <div className="relative pl-5 sm:pl-7 space-y-4 before:content-[''] before:absolute before:left-[9px] sm:before:left-[13px] before:top-3 before:bottom-3 before:w-0.5 before:bg-gradient-to-b before:from-emerald-500 before:via-amber-500 before:to-[var(--accent)]">
@@ -382,13 +312,12 @@ export function PerspectiveModal({
             } gap-4`}>
               {allPerspectives.map((art, index) => {
                 const isPrimary = index === 0;
-                const analysis = framingDiff.byArticleId[art.id];
                 const outlet = getOutletBadge(art.src);
 
                 return (
                   <div
                     key={art.id || index}
-                    className={`flex flex-col justify-between p-4 sm:p-5 rounded-xl border transition-all ${
+                    className={`coverage-report flex flex-col justify-between p-4 sm:p-5 rounded-xl border transition-all ${
                       isPrimary
                         ? mode === 'world'
                           ? 'bg-blue-950/20 border-blue-500/40 shadow-lg shadow-blue-500/5'
@@ -416,23 +345,6 @@ export function PerspectiveModal({
                         </span>
                       </div>
 
-                      {/* Feature 5: Framing Tone Badge */}
-                      {analysis && (
-                        <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono text-[9.5px] font-black uppercase tracking-wider ${analysis.toneBadgeClass}`}
-                            title={analysis.toneReason}
-                          >
-                            <span>TONE: {analysis.tone}</span>
-                          </span>
-                          {isPrimary && (
-                            <span className="text-[9.5px] font-mono text-amber-500 font-bold uppercase tracking-wider">
-                              LEAD DISPATCH
-                            </span>
-                          )}
-                        </div>
-                      )}
-
                       {/* Headline framing */}
                       <h3 className="font-sans font-bold text-sm sm:text-base text-[var(--ink)] leading-snug mb-2.5">
                         {art.title}
@@ -449,42 +361,10 @@ export function PerspectiveModal({
                         </p>
                       )}
 
-                      {/* Feature 5: Unique Angle & Omission Highlights */}
-                      {analysis && (analysis.uniqueDetails.length > 0 || analysis.omittedCoreFacts.length > 0) && (
-                        <div className="space-y-1.5 mb-3">
-                          {analysis.uniqueDetails.length > 0 && (
-                            <div className="p-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 text-[10.5px] font-mono">
-                              <div className="flex items-center gap-1 font-black text-cyan-500 dark:text-cyan-300 uppercase tracking-wider text-[9.5px] mb-1">
-                                <Sparkles className="w-3 h-3 shrink-0" />
-                                <span>UNIQUE ANGLE (ONLY THIS DESK)</span>
-                              </div>
-                              <div className="flex items-center gap-1 flex-wrap">
-                                {analysis.uniqueDetails.map(detail => (
-                                  <span
-                                    key={detail}
-                                    className="px-1.5 py-[1px] rounded bg-black/15 dark:bg-white/10 text-[var(--ink)] font-bold text-[10px]"
-                                  >
-                                    {detail}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {analysis.omittedCoreFacts.length > 0 && (
-                            <div className="p-2 rounded-lg border border-amber-500/25 bg-amber-500/8 text-[10px] font-mono text-amber-600 dark:text-amber-300 flex items-start gap-1.5">
-                              <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
-                              <span>
-                                <strong>Absent from this summary:</strong> {analysis.omittedCoreFacts.join(', ')}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      )}
                     </div>
 
                     {/* Direct Action Links */}
-                    <div className="pt-3 border-t border-[var(--border)] mt-auto flex items-center gap-1.5">
+                    <div className="pt-3 border-t border-[var(--border)] mt-auto flex flex-wrap items-center gap-1.5">
                       {onSelectArticle && (
                         <button
                           type="button"
@@ -523,7 +403,6 @@ export function PerspectiveModal({
         {/* Sticky Footer Action Bar */}
         <div className="flex items-center justify-between gap-3 p-3 sm:p-4 border-t border-[var(--border)] bg-[var(--surface-solid)] shrink-0 z-20">
           <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-mono text-[var(--ink-muted)] truncate">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
             <span className="truncate">HEADLINE AND SUMMARY COMPARISON</span>
           </div>
 

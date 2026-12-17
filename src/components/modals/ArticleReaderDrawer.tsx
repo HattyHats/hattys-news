@@ -33,6 +33,7 @@ import { formatTimeAgo } from '../../utils/formatters';
 import { TerminalAudioPlayer } from '../../hooks/useTerminalAudioPlayer';
 import { computeStoryPulse, PulseVote } from '../../utils/communityPulse';
 import { buildStoryTimeline } from '../../utils/storyTimeline';
+import { useReaderDialog } from '../../hooks/useReaderDialog';
 
 interface ExtractedCleanStory {
   paragraphs: string[];
@@ -44,9 +45,9 @@ interface ExtractedCleanStory {
   sourceHost?: string;
 }
 
-const extractedStoryCache = new Map<string, ExtractedCleanStory | null>();
+const extractedStoryCache = new Map<string, ExtractedCleanStory>();
 
-function cacheExtractedStory(url: string, value: ExtractedCleanStory | null) {
+function cacheExtractedStory(url: string, value: ExtractedCleanStory) {
   if (extractedStoryCache.size >= 60 && !extractedStoryCache.has(url)) {
     const oldest = extractedStoryCache.keys().next().value;
     if (oldest) extractedStoryCache.delete(oldest);
@@ -114,8 +115,17 @@ export function ArticleReaderDrawer({
   onFilterBySymbol,
 }: ArticleReaderDrawerProps) {
   const scrollBodyRef = useRef<HTMLDivElement>(null);
-  const [extractedStory, setExtractedStory] = useState<ExtractedCleanStory | null>(null);
-  const [extractStatus, setExtractStatus] = useState<'idle' | 'loading' | 'done' | 'unavailable'>('idle');
+  const panelRef = useRef<HTMLElement>(null);
+  useReaderDialog(panelRef, Boolean(article), onClose, hasTopOverlay);
+  const [retry, setRetry] = useState(0);
+  const [extractState, setExtractState] = useState<{
+    link: string;
+    story: ExtractedCleanStory | null;
+    status: 'loading' | 'done' | 'unavailable';
+  } | null>(null);
+  const currentExtract = extractState?.link === article?.link ? extractState : null;
+  const extractedStory = currentExtract?.story || null;
+  const extractStatus = currentExtract?.status || 'idle';
 
   const isSpeaking = Boolean(
     article && audioPlayer.isActive && audioPlayer.activeTrack?.id === article.id
@@ -124,8 +134,7 @@ export function ArticleReaderDrawer({
   // Feature 7: On-Demand SSRF-Protected Full-Story Clean Reader (/api/extract)
   useEffect(() => {
     if (!article || !article.link || article.link === '#') {
-      setExtractedStory(null);
-      setExtractStatus('idle');
+      setExtractState(null);
       return;
     }
 
@@ -138,27 +147,24 @@ export function ArticleReaderDrawer({
     const needsExtract = !isNonExtractableLink && (rssBody.length < 520 || rssParas.length < 3);
 
     if (!needsExtract) {
-      setExtractedStory(null);
-      setExtractStatus('idle');
+      setExtractState(null);
       return;
     }
 
     if (extractedStoryCache.has(article.link)) {
-      const cached = extractedStoryCache.get(article.link) || null;
-      setExtractedStory(cached);
-      setExtractStatus(cached ? 'done' : 'unavailable');
+      const cached = extractedStoryCache.get(article.link)!;
+      setExtractState({ link: article.link, story: cached, status: 'done' });
       return;
     }
 
     const controller = new AbortController();
-    setExtractedStory(null);
-    setExtractStatus('loading');
+    setExtractState({ link: article.link, story: null, status: 'loading' });
 
     fetch(`/api/extract?url=${encodeURIComponent(article.link)}`, { signal: controller.signal })
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
         if (controller.signal.aborted) return;
-        if (data && data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length > 0) {
+        if (data && data.ok && Array.isArray(data.paragraphs) && data.paragraphs.length > 0 && data.paragraphs.every((part: unknown) => typeof part === 'string')) {
           const clean: ExtractedCleanStory = {
             paragraphs: data.paragraphs,
             fullText: data.fullText || data.paragraphs.join('\n\n'),
@@ -169,28 +175,24 @@ export function ArticleReaderDrawer({
             sourceHost: data.sourceHost || '',
           };
           cacheExtractedStory(article.link, clean);
-          setExtractedStory(clean);
-          setExtractStatus('done');
+          setExtractState({ link: article.link, story: clean, status: 'done' });
         } else {
-          cacheExtractedStory(article.link, null);
-          setExtractedStory(null);
-          setExtractStatus('unavailable');
+          setExtractState({ link: article.link, story: null, status: 'unavailable' });
         }
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        setExtractedStory(null);
-        setExtractStatus('unavailable');
+        setExtractState({ link: article.link, story: null, status: 'unavailable' });
       });
 
     return () => {
       controller.abort();
     };
-  }, [article?.id, article?.link]);
+  }, [article?.id, article?.link, retry]);
 
   // Keep latest navigation handlers/indices in a ref so 1s timers don't rebind listener
-  const navStateRef = useRef({ articleIndex, totalCount, hasTopOverlay, onClose, onPrevArticle, onNextArticle });
-  navStateRef.current = { articleIndex, totalCount, hasTopOverlay, onClose, onPrevArticle, onNextArticle };
+  const navStateRef = useRef({ articleIndex, totalCount, hasTopOverlay, onPrevArticle, onNextArticle });
+  navStateRef.current = { articleIndex, totalCount, hasTopOverlay, onPrevArticle, onNextArticle };
 
   const handleToggleSpeech = () => {
     if (!article) return;
@@ -218,27 +220,22 @@ export function ArticleReaderDrawer({
   const speechToggleRef = useRef(handleToggleSpeech);
   speechToggleRef.current = handleToggleSpeech;
 
-  // Scroll lock + Escape / Left-Right navigation + custom speech toggle event (keeps audio playing when drawer closes!)
+  // Left-Right navigation + custom speech toggle event (keeps audio playing when drawer closes!)
   useEffect(() => {
     if (!article) return;
 
-    const originalOverflow = document.body.style.overflow;
-    const originalTouchAction = document.body.style.touchAction;
-    document.body.style.overflow = 'hidden';
-    document.body.style.touchAction = 'none';
-
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (target && (target.closest('input, textarea, select') || target.isContentEditable)) return;
 
       const nav = navStateRef.current;
       if (nav.hasTopOverlay) return;
-      if (e.key === 'Escape') {
-        nav.onClose();
-      } else if (e.key === 'ArrowLeft' && nav.articleIndex > 0) {
+      if (e.key === 'ArrowLeft' && nav.articleIndex > 0) {
+        e.preventDefault();
         nav.onPrevArticle();
       } else if (e.key === 'ArrowRight' && nav.articleIndex >= 0 && nav.articleIndex < nav.totalCount - 1) {
+        e.preventDefault();
         nav.onNextArticle();
       }
     };
@@ -250,8 +247,6 @@ export function ArticleReaderDrawer({
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('hattys-toggle-reader-speech', handleCustomSpeechEvent);
     return () => {
-      document.body.style.overflow = originalOverflow;
-      document.body.style.touchAction = originalTouchAction;
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('hattys-toggle-reader-speech', handleCustomSpeechEvent);
     };
@@ -308,7 +303,8 @@ export function ArticleReaderDrawer({
             />
 
             {/* Slide-Over Terminal Reader Panel */}
-            <motion.article aria-label={article.title}
+            <motion.article ref={panelRef} role="dialog" aria-modal={!hasTopOverlay || undefined}
+              aria-labelledby="reader-dialog-title" tabIndex={-1}
               initial={{ x: storyPage?0:'100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
@@ -396,6 +392,7 @@ export function ArticleReaderDrawer({
                         ? 'bg-amber-500/15 border-amber-500/40 text-amber-500 dark:text-amber-400'
                         : 'border-[var(--border)] bg-[var(--bg)] text-[var(--ink-muted)] hover:text-[var(--ink)]'
                     }`}
+                    aria-pressed={isSaved}
                     title={isSaved ? 'Remove from Read-Later Queue (S)' : 'Save for Later (S)'}
                   >
                     <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-amber-400' : ''}`} />
@@ -405,6 +402,7 @@ export function ArticleReaderDrawer({
                     type="button"
                     onClick={onClose}
                     aria-label="Close Reader Drawer"
+                    data-reader-dialog-focus
                     className="w-8 h-8 rounded-lg bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 text-[var(--ink)] border border-[var(--border)] flex items-center justify-center transition-colors cursor-pointer"
                   >
                     <X className="w-4 h-4" />
@@ -421,7 +419,7 @@ export function ArticleReaderDrawer({
               {/* Scrollable Editorial Body */}
               <div
                 ref={scrollBodyRef}
-                className="flex-1 overflow-y-auto overscroll-contain touch-scroll scrollbar-thin px-4 sm:px-7 py-5 space-y-5"
+                className="flex-1 overflow-y-auto overscroll-contain touch-pan-y touch-scroll scrollbar-thin px-4 sm:px-7 py-5 space-y-5"
               >
                 {storyPage&&<header className="story-brand"><button onClick={onClose}>← Front page</button><strong>Hatty’s News</strong><span>{cardMode}</span></header>}
                 {/* Cover Image */}
@@ -479,7 +477,7 @@ export function ArticleReaderDrawer({
                 </div>
 
                 {/* Article Headline */}
-                <h1 className="font-sans font-extrabold text-xl sm:text-2xl lg:text-[26px] leading-snug text-[var(--ink)] tracking-tight">
+                <h1 id="reader-dialog-title" className="font-sans font-extrabold text-xl sm:text-2xl lg:text-[26px] leading-snug text-[var(--ink)] tracking-tight">
                   {article.title}
                 </h1>
 
@@ -649,6 +647,14 @@ export function ArticleReaderDrawer({
                 </div>
 
                 {/* Clean Full-Story Reader Status Banner */}
+                {extractStatus === 'unavailable' && (
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    Showing the wire brief. Full text is unavailable here.{' '}
+                    <button type="button" onClick={() => setRetry(value => value + 1)} className="underline font-semibold">
+                      Try full text again
+                    </button>
+                  </p>
+                )}
                 {extractStatus === 'loading' && (
                   <div className="px-3.5 py-2.5 rounded-xl border border-cyan-500/30 bg-cyan-500/8 text-cyan-400 text-[11px] font-mono font-bold flex items-center gap-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
