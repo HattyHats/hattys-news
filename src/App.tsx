@@ -3319,6 +3319,9 @@ export default function App() {
                     quickVotes={<StoryVoteButtons placement="desktop"
                       pulse={computeStoryPulse(visibleArticles[0], mode, pulseVotes[visibleArticles[0].id] || null, livePulseCounts[visibleArticles[0].id])}
                       onVote={direction => handleVotePulse(visibleArticles[0].id, direction)} />}
+                    mobileVotes={<StoryVoteButtons placement="mobile"
+                      pulse={computeStoryPulse(visibleArticles[0], mode, pulseVotes[visibleArticles[0].id] || null, livePulseCounts[visibleArticles[0].id])}
+                      onVote={direction => handleVotePulse(visibleArticles[0].id, direction)} />}
                     readerPoll={<ReaderPoll key={mode} article={visibleArticles[0]} mode={mode}
                       vote={pulseVotes[visibleArticles[0].id] || null} votes={livePulseCounts[visibleArticles[0].id]}
                       onVote={handleVotePulse} stats={dailyCallStats} crowd={dailyCallCrowd}

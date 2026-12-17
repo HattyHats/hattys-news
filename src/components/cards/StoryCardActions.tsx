@@ -31,6 +31,7 @@ export function StoryVoteButtons({ pulse, onVote, placement }: {
       const label = raw[0] + raw.slice(1).toLowerCase();
       const percent = direction === 'up' ? pulse.upPct : pulse.downPct;
       return <button type="button" key={direction} data-vote={direction}
+        aria-label={label}
         aria-pressed={pulse.userVote === direction}
         title={pulse.hasVotes ? `${label} · ${percent}% of responses` : label}
         onClick={() => onVote(direction)}>
@@ -56,6 +57,14 @@ export function StoryCardActions({ saved, onSave, priorityAction, desktopVotes, 
 
   useEffect(() => {
     if (!open) return;
+    const mobileVotes = actionsRef.current?.querySelector<HTMLElement>('.story-card-more .story-votes--mobile');
+    const shell = document.getElementById('bottom-shell');
+    if (mobileVotes?.getClientRects().length) {
+      const visibleBottom = Math.min(window.innerHeight, shell?.getBoundingClientRect().top ?? window.innerHeight);
+      if (mobileVotes.getBoundingClientRect().bottom > visibleBottom - 8) {
+        mobileVotes.scrollIntoView({ block: 'end', inline: 'nearest', behavior: 'instant' });
+      }
+    }
     const closeOutside = (event: PointerEvent) => {
       if (event.target instanceof Node && !actionsRef.current?.contains(event.target)) setOpen(false);
     };

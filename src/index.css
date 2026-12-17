@@ -38,6 +38,11 @@
     --ink-muted: #64748b;
   }
 
+  /* Focused/scroll-to controls need to clear the fixed desktop ticker and phone tab bar. */
+  html {
+    scroll-padding-block-end: calc(var(--bottom-shell-h, calc(56px + env(safe-area-inset-bottom, 0px))) + 10px);
+  }
+
   body {
     background: var(--bg);
     color: var(--ink);

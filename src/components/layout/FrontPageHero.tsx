@@ -26,6 +26,7 @@ interface FrontPageHeroProps {
   order:string[];
   readerPoll: React.ReactNode;
   quickVotes?: React.ReactNode;
+  mobileVotes?: React.ReactNode;
   leadArticle: Article;
   latestArticles: Article[];
   moreArticles: Article[];
@@ -68,6 +69,7 @@ export function FrontPageHero({
   order,
   readerPoll,
   quickVotes,
+  mobileVotes,
   leadArticle,
   latestArticles,
   moreArticles,
@@ -215,6 +217,7 @@ export function FrontPageHero({
                   {copiedId === leadArticle.id ? 'Link copied' : 'Copy link'}
                 </button>
               </div>
+              {mobileVotes}
               {(leadAssets.length > 0 || readerPoll) && <details className="story-card-extra">
                 <summary>Story tools</summary>
                 {leadAssets.length > 0 && (

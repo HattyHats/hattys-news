@@ -600,6 +600,8 @@ export function ArticleReaderDrawer({
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
+                      aria-label={pulse.upLabel}
+                      aria-pressed={pulse.userVote === 'up'}
                       onClick={() => onVotePulse(article.id, 'up')}
                       className={`py-2 px-3 rounded-lg border font-mono text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
                         pulse.userVote === 'up'
@@ -616,6 +618,8 @@ export function ArticleReaderDrawer({
 
                     <button
                       type="button"
+                      aria-label={pulse.downLabel}
+                      aria-pressed={pulse.userVote === 'down'}
                       onClick={() => onVotePulse(article.id, 'down')}
                       className={`py-2 px-3 rounded-lg border font-mono text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
                         pulse.userVote === 'down'

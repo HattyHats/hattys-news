@@ -420,21 +420,11 @@ export default defineConfig(() => {
       apiNewsPlugin(),
       VitePWA({
         registerType: 'autoUpdate',
-        workbox: {
-          cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true,
+        strategies: 'injectManifest',
+        srcDir: 'src',
+        filename: 'sw.ts',
+        injectManifest: {
           globPatterns: ['**/*.{html,js,css,ico,png,svg,webmanifest}'],
-          navigateFallback: '/index.html',
-          navigateFallbackAllowlist: [/^\/(?:index\.html)?(?:\?|$)/],
-          runtimeCaching: [
-            {
-              // Live APIs: Always fetch from network
-              urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
-              handler: 'NetworkOnly',
-            },
-          ],
-          importScripts: ['sw-notifications.js']
         },
         manifest: {
           name: "Hatty's News — Global & Crypto Terminal",
