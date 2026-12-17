@@ -123,7 +123,7 @@ function parseXmlFeed(xmlText) {
     const parsedDate = pubDate ? new Date(pubDate) : null;
     const isoDate = parsedDate && !isNaN(parsedDate.getTime())
       ? parsedDate.toISOString()
-      : new Date().toISOString();
+      : undefined;
 
     const item = {
       title,
@@ -605,7 +605,7 @@ const server = http.createServer(async (req, res) => {
         return { parsed: trimmed, body: bodyStr, hit: false };
       } catch (err) {
         if (cached) {
-          return { parsed: cached.parsed, body: cached.body, hit: true };
+          return { parsed: cached.parsed, body: cached.body, hit: true, stale: true };
         }
         throw err;
       }
@@ -628,10 +628,10 @@ const server = http.createServer(async (req, res) => {
       await Promise.allSettled(
         urlsList.map(async (u) => {
           try {
-            const { parsed } = await fetchOrGetCachedLocalFeed(u);
-            results[u] = { items: Array.isArray(parsed?.items) ? parsed.items : [] };
+            const { parsed, stale } = await fetchOrGetCachedLocalFeed(u);
+            results[u] = { stale, items: Array.isArray(parsed?.items) ? parsed.items : [] };
           } catch {
-            results[u] = { items: [] };
+            results[u] = { items: [], stale: true };
           }
         })
       );
@@ -658,11 +658,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     try {
-      const { body, hit } = await fetchOrGetCachedLocalFeed(feedUrl);
+      const { body, hit, stale } = await fetchOrGetCachedLocalFeed(feedUrl);
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': isBypass ? 'no-cache, no-store' : 'public, max-age=180',
-        'X-Cache': hit ? 'HIT' : 'MISS'
+        "X-Feed-Stale": stale ? "1" : "0",
+        "X-Cache": hit ? 'HIT' : 'MISS'
       });
       res.end(body);
     } catch (err) {

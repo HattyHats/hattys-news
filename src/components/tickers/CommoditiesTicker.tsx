@@ -140,6 +140,7 @@ export const CommoditiesTicker = memo(function CommoditiesTicker({
 
   return (
     <div className="w-full flex items-center justify-between gap-2 overflow-x-auto no-scrollbar py-1">
+      <span className="quote-status shrink-0" title="Stocks and commodities are delayed">Delayed</span>
       {/* Switcher Badge: Only shown when not controlled by unified parent bar */}
       {!externalTab && (
         <div className="flex items-center gap-1 bg-black/20 p-0.5 rounded-lg border border-[var(--border)] shrink-0 font-mono text-[10px]">

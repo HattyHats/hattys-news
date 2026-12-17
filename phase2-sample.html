@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hatty’s News • Phase 2 design preview</title>
+<style>
+*{box-sizing:border-box}body,h1,h2,p{margin:0}button,input{font:inherit;color:inherit;background:none;border:none}button{cursor:pointer}
+[hidden]{display:none!important}header,.bar,main{width:min(1328px,94%);margin:auto}header,.bar,.edition-filters,.actions,.railhead,.by,.choice{display:flex;align-items:center;gap:12px}
+header{padding:14px 0;gap:22px}header img{width:32px;height:32px;border-radius:8px}.logo{margin-right:auto;white-space:nowrap}#sticky-top-bar{background:var(--surface);border-bottom:1px solid var(--border)}
+.choice,input,.small,.edition-filters button,.actions button{border:1px solid var(--border);border-radius:8px;background:var(--bg2);padding:9px 13px;font-size:13px;font-weight:600}
+.choice{padding:3px;gap:2px}.choice button{border-radius:6px;padding:8px 18px;color:var(--ink-muted)}
+input{width:clamp(150px,26vw,390px);font-weight:400}.bar{font:600 12px/1.5 monospace;overflow:auto;gap:30px;white-space:nowrap;padding:10px 0;color:var(--ink-muted)}
+#top-sub-bar{background:var(--bg);border-top:1px solid var(--border)}.bar b{color:var(--highlight)}
+.edition-filters{flex-wrap:wrap;gap:7px}.edition-filters button{font-size:12px}.edition-filters button[aria-pressed=true],button:hover{color:var(--highlight);border-color:var(--highlight)}
+.edition-front>div,.cards{display:grid;gap:20px}.edition-front>div{grid-template-columns:minmax(0,1fr) minmax(330px,30%);align-items:start}
+article,aside section,.box,dialog{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;color:var(--ink)}
+.edition-photo{width:100%;color:#fff;display:block;padding:0;text-align:left}.edition-photo:hover{color:#fff}
+.art{position:absolute;inset:0;background:radial-gradient(ellipse at 70% 40%,#f7864d66,transparent 47%),linear-gradient(126deg,#291410,#b53723 52%,#311a21)}
+.world-mode .art{background:radial-gradient(ellipse at 70% 40%,#5dcfff66,transparent 44%),linear-gradient(126deg,#12192b,#225d9d 52%,#142238)}
+.art svg{width:100%;height:100%;display:block}.shade{position:absolute;inset:0;background:linear-gradient(0deg,#030710fa,#030710a0 34%,transparent 83%)}
+.tag,.kicker,.by,.railhead small,.ad,.sample{font:700 11px/1.5 monospace;letter-spacing:.09em;text-transform:uppercase}
+.tag{position:absolute;top:20px;left:20px;background:var(--accent);padding:5px 9px;border-radius:5px}.bottom-0{position:absolute;bottom:0;left:0;right:0}
+.kicker{color:#ffbbb4;margin-bottom:8px}.world-mode .kicker{color:#b4daff}.by{color:#dae2f2;margin-top:14px}
+.copy{padding:20px 24px}.actions{margin-top:18px}.actions button:first-child{background:var(--accent);color:white}
+.railhead{padding:14px 16px;justify-content:space-between}.railhead small{color:var(--highlight)}
+.row{display:flex;width:100%;gap:10px;text-align:left;align-items:start;border-top:1px solid var(--border);padding:16px}
+.row:hover,.cards button:hover{background:var(--bg2)}.edition-age{width:55px;color:var(--highlight);font-size:12px}
+.cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr))}.cards button{text-align:left;padding:0;display:flex;flex-direction:column;gap:10px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface)}
+.cards .art{position:relative;height:148px;width:100%}.cards b,.cards small{padding-inline:16px}.cards b{padding-bottom:22px;font-size:18px}
+.ad{text-align:center;border:1px dashed var(--border);padding:22px;color:var(--ink-muted);margin:22px 0;border-radius:10px}
+.sample{color:var(--highlight)}#details,#empty{color:var(--ink-muted);padding:12px 0;font-size:14px}
+dialog{width:min(540px,94%);padding:26px}dialog::backdrop{background:#03070dc9}dialog h2{font:700 32px/1.12 Georgia;margin:18px 0}dialog p{font-size:17px;line-height:1.7;margin-bottom:18px}
+@media(max-width:960px){.edition-front>div{grid-template-columns:1fr}header{flex-wrap:wrap;gap:8px}header input{order:5;width:100%}.choice button{padding:6px 10px}}
+@media(max-width:620px){header img{display:none}.choice{order:4;width:100%}.choice button{flex:1}.small{font-size:12px}.actions{flex-wrap:wrap}.edition-filters button{padding:8px}.by{font-size:10px}.copy{padding:16px}.edition-health{font-size:11px}}
+/* EDITION_CSS */
+</style>
+<div id="sticky-top-bar"><header>
+<img src="ICON_DATA" alt=""><button class="logo" id="home">Hatty’s <b>News</b></button>
+<div class="choice"><button data-edition="crypto">ϟ &nbsp; CRYPTO</button><button data-edition="world">◎ &nbsp; WORLD</button></div>
+<input type="search" aria-label="Search stories" placeholder="Search crypto news" id="search"><button id="theme" class="small">Light mode</button></header>
+<div id="top-sub-bar"><div class="bar" id="market"></div></div></div>
+<main id="main-feed">
+<div class="edition-head"><div><div class="edition-date" id="date"></div><h2 id="title"></h2></div>
+<div class="edition-actions"><button class="edition-toggle" id="ticker">Hide ticker</button><div class="edition-views" role="group" aria-label="Reading layout"><button data-layout="front">Front page</button><button data-layout="grid">Grid</button><button data-layout="wire">Wire</button></div></div></div>
+<div class="edition-health"><span class="sample">Phase 2 preview</span> Sample headlines and prices <button id="info" aria-expanded="false">Details</button></div>
+<div hidden id="details">Offline layout sample. Switch editions, change reading layouts, search headlines and save a story. The full development site includes the other tools and live news.</div>
+<nav class="edition-filters" id="topics"></nav>
+<div id="feed"></div><div class="ad">Sponsored · Reserved ad space in the live edition</div>
+</main>
+<dialog id="reader"><span class="sample">Sample article</span><h2 id="heading"></h2><p id="body"></p><button class="small" id="save"></button> <button class="small" id="close">Done</button></dialog>
+<script>
+const $=id=>document.getElementById(id),saved=new Set();
+let mode='crypto',layout='front',topic='All',current;
+const data={
+crypto:[
+['Bitcoin','What happens when the last bitcoin is mined?','The block subsidy gets smaller with each halving. Transaction fees could eventually become the entire reward for miners who secure the network.'],
+['Cardano','How a Cardano treasury proposal gets from idea to vote','Delegates weigh the cost of a proposal against the work it promises to deliver.'],
+['Ethereum','Why Ethereum fees can vary between networks','Rollups group transactions together, sharing the cost of publishing data.'],
+['Policy','What a stablecoin reserve report can tell you','The date, asset mix and scope of a report all matter when reading reserve disclosures.'],
+['Bitcoin','Inside the Lightning Network’s payment channels','Two parties can update a balance between them without recording every payment on the main network.'],
+['DeFi','Where does the yield on a lending protocol come from?','Interest from borrowers can fund returns for suppliers. Token incentives can add a separate source of rewards.'],
+['Ethereum','Understanding the role of a validator','Validators help check blocks and attest to the state of the chain.']],
+world:[
+['Science','How satellites are changing the way we track our oceans','From sea level to water temperature, researchers are combining observations from space with measurements taken by ships and ocean buoys.'],
+['Energy','Why power grids need more than new generation','Transmission lines connect new sources of electricity with the places where people need it.'],
+['Trade','The journey of a container across the Pacific','Shipping routes link ports, rail networks and warehouses across continents.'],
+['Science','What researchers can learn from an ice core','Tiny bubbles preserve samples of the atmosphere from thousands of years ago.'],
+['Space','A closer look at the search for water on the Moon','Researchers study polar regions where sunlight rarely reaches the surface.'],
+['Energy','How cities are rethinking summer heat','Tree cover, green roofs and shade can change how much sunlight streets absorb.'],
+['Trade','How shipping lanes shape the price of everyday goods','A longer journey changes the amount of fuel, time and equipment a shipment requires.']]
+};
+function art(i){
+ const world=mode==='world',x=world?552:560;
+ let lines='',mesh='';
+ for(let n=-12;n<=12;n++){
+ lines+='<path d="M-10 '+(n*14+210)+' Q300 '+(n*18-110)+' 850 '+(n*11+192)+'"/>';
+ mesh+='<ellipse rx="'+(world?Math.abs(n)*11:155-n*2)+'" ry="'+(world?155:155-n*2)+'"/>';
+ if(world)mesh+='<path d="M-'+Math.sqrt(155**2-(n*12)**2)+' '+(n*12)+'h'+2*Math.sqrt(155**2-(n*12)**2)+'"/>';
+ }
+ return '<div class="art" style="filter:hue-rotate('+i*9+'deg)"><svg viewBox="0 0 840 400" preserveAspectRatio="xMidYMid slice" fill="none" stroke="white"><g opacity=".26">'+lines+'</g><g transform="translate('+x+' 160) rotate('+(world?-19:14)+')"><circle r="193" stroke-dasharray="1 5" stroke-width="9" opacity=".6"/><circle r="155" fill="#101629" fill-opacity=".28"/><g opacity=".57" stroke-width=".9">'+mesh+'</g>'+(world?'':'<text text-anchor="middle" y="78" fill="#ffe3ae" font-family="Segoe UI Symbol,Arial" font-size="224" font-weight="bold">₿</text>')+'</g></svg></div>'
+}
+function render(){
+ const rows=data[mode], world=mode==='world',query=$('search').value.trim().toLowerCase();
+ document.body.classList.toggle('world-mode',world);
+ $('title').textContent=query?'Search results':topic==='Saved'?'Saved stories':world?'World news':'Crypto news';
+ $('search').placeholder=world?'Search world news':'Search crypto news';
+ $('market').innerHTML='<b>Sample prices</b>'+(world?['Gold  2,412','Silver  28.40','Oil  75.91','Copper  4.51','SPY  542.30']:['BTC  $72,418','ETH  $3,241','ADA  $0.65','SOL  $148','XRP  $1.72','AVAX  $28']).map((v,i)=>'<span>'+v+' &nbsp; '+(i%2?'−0.8%':'+1.4%')+'</span>').join('');
+ document.querySelectorAll('[data-edition]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.edition===mode));
+ document.querySelectorAll('[data-layout]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.layout===layout));
+ $('topics').innerHTML=['All',...new Set(rows.map(r=>r[0])),'Saved'].map(t=>'<button data-topic="'+t+'" aria-pressed="'+(topic===t)+'">'+t+(t==='Saved'?' ('+rows.filter(r=>saved.has(r)).length+')':'')+'</button>').join('');
+ const list=rows.filter(r=>(topic==='All'||topic===r[0]||topic==='Saved'&&saved.has(r))&&r.join(' ').toLowerCase().includes(query));
+ const row=r=>'<button class="row" data-article-idx="'+rows.indexOf(r)+'"><span class="edition-age">'+(rows.indexOf(r)*6+2)+'m ago</span><span><span class="edition-headline">'+r[1]+'</span><span class="edition-source">'+r[0]+'</span></span></button>';
+ $('info').textContent=list.length+' stories · Details';
+ if(!list.length){$('feed').innerHTML='<p id="empty">'+(topic==='Saved'?'Open an article and select Save to keep it here.':'No matching stories. Try another search.')+'</p>';return}
+ if(layout==='front'&&!query&&topic==='All'){
+ const lead=rows[0];
+ $('feed').innerHTML='<section class="edition-front"><div><article><button class="edition-photo" data-article-idx="0">'+art(0)+'<div class="shade"></div><span class="tag">Top story</span><div class="bottom-0"><div class="kicker">'+lead[0]+' · '+mode+' desk</div><h1>'+lead[1]+'</h1><div class="by">Hatty’s News &nbsp; / &nbsp; 2m ago</div></div></button><div class="copy"><p>'+lead[2]+'</p><div class="actions"><button data-article-idx="0">Read full story →</button><button id="lead-save">'+(saved.has(lead)?'Saved ✓':'Save')+'</button></div></div></article><aside><section aria-label="Latest wire"><div class="railhead"><h2>Latest stories</h2><small>6 new</small></div>'+rows.slice(1).map(row).join('')+'</section></aside></div></section>';
+ $('lead-save').onclick=()=>toggle(lead);
+ }else if(layout==='wire')$('feed').innerHTML='<section class="box">'+list.map(row).join('')+'</section>';
+ else $('feed').innerHTML='<div class="cards">'+list.map(r=>'<button data-article-idx="'+rows.indexOf(r)+'">'+art(rows.indexOf(r))+'<small class="edition-source">'+r[0]+'</small><b>'+r[1]+'</b></button>').join('')+'</div>';
+}
+function toggle(r){if(saved.has(r))saved.delete(r);else saved.add(r);render()}
+function reset(){topic='All';$('search').value='';render()}
+$('date').textContent=new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+$('home').onclick=()=>{layout='front';reset()};
+$('theme').onclick=()=>{$('theme').textContent=document.documentElement.classList.toggle('light')?'Dark mode':'Light mode'};
+$('ticker').onclick=()=>{$('top-sub-bar').hidden=!$('top-sub-bar').hidden;$('ticker').textContent=$('top-sub-bar').hidden?'Show ticker':'Hide ticker'};
+$('info').onclick=()=>{$('details').hidden=!$('details').hidden;$('info').setAttribute('aria-expanded',!$('details').hidden)};
+$('search').oninput=render;
+$('close').onclick=()=>$('reader').close();
+$('save').onclick=()=>{toggle(current);$('reader').close()};
+document.addEventListener('click',event=>{
+ const b=event.target.closest('button');if(!b)return;
+ if(b.dataset.layout){layout=b.dataset.layout;layout==='front'?reset():render()}
+ if(b.dataset.edition){mode=b.dataset.edition;reset()}
+ if(b.dataset.topic){topic=b.dataset.topic;render()}
+ if(b.dataset.articleIdx!==undefined){current=data[mode][+b.dataset.articleIdx];$('heading').textContent=current[1];$('body').textContent=current[2];$('save').textContent=saved.has(current)?'Remove from saved':'Save';$('reader').showModal()}
+});
+render();
+</script></html>

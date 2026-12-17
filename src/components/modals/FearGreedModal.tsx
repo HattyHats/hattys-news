@@ -90,7 +90,7 @@ export function FearGreedModal({
                       strokeWidth="14" 
                       strokeLinecap="round" 
                       strokeDasharray="267"
-                      strokeDashoffset={267 - (267 * Math.min(Math.max(parseInt(fearGreed.value, 10) || 50, 0), 100)) / 100}
+                      strokeDashoffset={267 - (267 * Math.min(Math.max(Number(fearGreed.value), 0), 100)) / 100}
                       className="transition-all duration-1000 ease-out"
                     />
                     {/* Tick Labels */}
@@ -108,7 +108,7 @@ export function FearGreedModal({
                     </defs>
 
                     {/* Sweeping Indicator Needle & Pivot Hub */}
-                    <g transform={`rotate(${(((parseInt(fearGreed.value, 10) || 50) / 100) * 180) - 90}, 120, 115)`} className="transition-transform duration-1000 ease-out">
+                    <g transform={`rotate(${(((Number(fearGreed.value)) / 100) * 180) - 90}, 120, 115)`} className="transition-transform duration-1000 ease-out">
                       <line x1="120" y1="115" x2="120" y2="42" stroke={isDark ? "#ffffff" : "#0f172a"} strokeWidth="3.5" strokeLinecap="round" />
                       <circle cx="120" cy="115" r="7" fill={isDark ? "#ffffff" : "#0f172a"} />
                       <circle cx="120" cy="115" r="3" fill={
@@ -160,10 +160,18 @@ export function FearGreedModal({
                   </div>
                 </div>
 
+                {fearGreed.history&&<section className="mood-history">
+                  <strong>Fear &amp; Greed · 30 days</strong>
+                  <div className="mood-bars">{fearGreed.history.slice(1).map((v,i)=><i key={i}
+                    title={(29-i)+' days before latest reading · '+(v??'No data')}
+                    style={{height:v===null?0:Math.max(2,v)+'%',background:v===null?'transparent':v<45?'#ef6868':v>55?'#1ab78a':'#dda945'}}/>)}</div>
+                  <div className="mood-labels">{[30,7,1,0].map(n=><span key={n}>{n?n+'d earlier':'Latest'}<b>{fearGreed.history?.[30-n]??'—'}</b></span>)}</div>
+                  <small>Daily readings out of 100. Gaps indicate missing data.</small>
+                </section>}
                 {fearGreed.previous_value && (
                   <div className="flex items-center justify-center gap-6 text-xs font-mono py-2.5 px-4 bg-[var(--bg)] rounded-xl border border-[var(--border)]">
                     <div className="flex flex-col items-center">
-                      <span className="text-[var(--ink-muted)]">YESTERDAY</span>
+                      <span className="text-[var(--ink-muted)]">PRIOR DAY</span>
                       <span className="text-[var(--ink)] font-bold text-sm">{fearGreed.previous_value}</span>
                     </div>
                     <div className="h-6 w-px bg-[var(--border)]" />
@@ -172,7 +180,7 @@ export function FearGreedModal({
                       <span className={`font-bold flex items-center gap-1 text-sm ${
                         parseInt(fearGreed.value) >= parseInt(fearGreed.previous_value) ? 'text-emerald-500' : 'text-rose-500'
                       }`}>
-                        {parseInt(fearGreed.value) >= parseInt(fearGreed.previous_value) ? (
+                        {+fearGreed.value===+fearGreed.previous_value?'FLAT':parseInt(fearGreed.value) > parseInt(fearGreed.previous_value) ? (
                           <><TrendingUp className="w-3.5 h-3.5" /> UP</>
                         ) : (
                           <><TrendingDown className="w-3.5 h-3.5" /> DOWN</>
@@ -200,8 +208,7 @@ export function FearGreedModal({
               </div>
             ) : (
               <div className="py-12 flex flex-col items-center gap-3">
-                <div className="w-8 h-8 border-2 border-[var(--border)] border-t-[var(--accent)] rounded-full animate-spin" />
-                <span className="font-mono text-xs text-[var(--ink-muted)]">SYNCING SENTIMENT DATA...</span>
+                <p>Index unavailable. Refresh the feed to try again.</p><a href="https://alternative.me/crypto/fear-and-greed-index/" target="_blank" rel="noreferrer">View Alternative.me ↗</a>
               </div>
             )}
           </div>

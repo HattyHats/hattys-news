@@ -281,7 +281,7 @@ export const ArticleCard = memo(function ArticleCard({
               )}
             </div>
 
-            <span className="flex items-center gap-1 shrink-0 ml-1" title={article.date.toLocaleString()}>
+            <span className="flex items-center gap-1 shrink-0 ml-1" title={article.date.getTime() ? article.date.toLocaleString() : 'Publication time unavailable'}>
               {isRead ? (
                 <span
                   className="inline-flex items-center gap-0.5 px-1 py-[1px] rounded text-[8.5px] font-mono font-bold bg-black/10 dark:bg-white/10 text-[var(--ink-muted)] shrink-0"

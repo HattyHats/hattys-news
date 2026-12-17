@@ -1,3 +1,4 @@
+import { shareStory } from '../../utils/feedHealth';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Copy, Download, Check, Share2, Camera, Sparkles } from 'lucide-react';
@@ -444,7 +445,7 @@ export function ShareSnapshotModal({
       typeof window !== 'undefined'
         ? `${window.location.origin}${window.location.pathname}`
         : 'https://hattynews.org/';
-    return `${base}?mode=${artMode}&story=${encodeURIComponent(article.id)}&q=${encodeURIComponent(article.title.slice(0, 42))}`;
+    return shareStory(base, artMode, article.id, article.title, article.link);
   };
 
   const handleCopyShareText = () => {

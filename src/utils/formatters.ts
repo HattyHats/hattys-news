@@ -1,6 +1,7 @@
 import { CatalystEvent } from '../types';
 
 export function formatTimeAgo(date: Date): string {
+  if (!(date.getTime() > 0)) return 'Time unavailable';
   const diffMs = Date.now() - date.getTime();
   if (diffMs < 0 || isNaN(diffMs)) return 'Just now';
   const mins = Math.floor(diffMs / 60000);

@@ -1,3 +1,17 @@
+## Local development on Windows
+
+Double-click **Start-Hatty-News.cmd** in the extracted project. Keep the console open. The launcher prefers Node 22+ and npm. If those are missing it offers a portable Node 24 download into the current user's local app data folder. The Windows setup uses curl, certutil and tar to download, verify and unpack the official archive. It requires no PowerShell scripts or execution policy changes. No global PATH change is needed.
+
+On the first run or when package-lock.json changes, the launcher runs npm ci. Vite serves the editable source, normally at http://127.0.0.1:5173/. The launcher checks the Vite client, application modules and edition stylesheet over HTTP before opening the browser. If the port is busy, use the actual URL printed after LIVE. Leave the terminal open while editing. Stop with Ctrl+C.
+
+The launcher writes its progress to .hatty-check/startup.log. If it stops before printing LIVE, read the first error in the terminal. The launcher does not open an offline sample or serve the old dist folder. It runs on the desktop where the browser is running. A localhost address on a different machine or inside a separate container does not point to this server.
+
+Type checks and production builds are separate from the preview. Run npm run lint and npm run build when preparing to deploy.
+
+For a manual setup with Node 24 use npm ci followed by npm run dev. Run npm test for the offline checks and npm run lint and npm run build before deployment. The older node server.js serves built dist files only. Local community voting is temporary. The standalone Hatty-Phase-2.html uses sample content and shares the edition stylesheet. Refresh this sample with node phase2-checks.mjs --preview.
+
+---
+
 # 📰 Hatty's News: The Ultimate Crypto Terminal
 
 Welcome to **Hatty's News**, a high-intelligence, real-time crypto news terminal designed for traders, investors, and enthusiasts who need to stay ahead of the curve.

@@ -75,16 +75,12 @@ export function matchesSingleRadarTerm(article: Article, rawTerm: string): boole
       d.name.toLowerCase() === cleanQ
   );
 
-  if (assetDef && assetDef.regex.test(`${article.title} ${article.snippet || ''}`)) {
-    return true;
-  }
-
-  return (
-    article.title.toLowerCase().includes(cleanQ) ||
-    article.src.toLowerCase().includes(cleanQ) ||
-    Boolean(article.snippet && article.snippet.toLowerCase().includes(cleanQ)) ||
-    Boolean(article.fullText && article.fullText.toLowerCase().includes(cleanQ))
-  );
+  const text = [article.title, article.snippet, article.fullText].filter(Boolean).join(' ');
+  if (assetDef) return assetDef.regex.test(text);
+  const haystack = (text + ' ' + article.src).toLowerCase();
+  // Match short terms as whole words, so AI doesn't match "said".
+  if (/^[a-z0-9]{1,4}$/.test(cleanQ)) return haystack.split(/[^a-z0-9]+/).includes(cleanQ);
+  return haystack.includes(cleanQ);
 }
 
 export function matchesAnyRadarTerm(article: Article, terms: string[]): boolean {

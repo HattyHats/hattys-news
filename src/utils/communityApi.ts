@@ -17,6 +17,15 @@ export interface DailyCallCrowdData {
   live: boolean;
 }
 
+export function normalizeCrowd(mode: AppMode, day: string, data: Partial<DailyCallCrowdData>): DailyCallCrowdData {
+  const count = (n?: number) => Number.isSafeInteger(n) && n > 0 ? n : 0;
+  const up = count(data.up);
+  const down = count(data.down);
+  const total = up + down;
+  const upPct = total ? Math.round(100 * up / total) : 50;
+  return { mode, day, up, down, total, upPct, downPct: 100 - upPct, live: Boolean(data.live) };
+}
+
 export async function fetchDailyCallCrowd(mode: AppMode, day: string): Promise<DailyCallCrowdData | null> {
   try {
     const res = await fetch(
@@ -26,16 +35,7 @@ export async function fetchDailyCallCrowd(mode: AppMode, day: string): Promise<D
     if (!res.ok) return null;
     const data = await res.json();
     if (!data || !data.ok) return null;
-    return {
-      mode,
-      day,
-      up: Number(data.up) || 0,
-      down: Number(data.down) || 0,
-      total: Number(data.total) || 0,
-      upPct: Number(data.upPct) || 50,
-      downPct: Number(data.downPct) || 50,
-      live: Boolean(data.live),
-    };
+    return normalizeCrowd(mode, day, data);
   } catch {
     return null;
   }
@@ -55,16 +55,7 @@ export async function postDailyCallCrowd(
     if (!res.ok) return null;
     const data = await res.json();
     if (!data || !data.ok) return null;
-    return {
-      mode,
-      day,
-      up: Number(data.up) || 0,
-      down: Number(data.down) || 0,
-      total: Number(data.total) || 0,
-      upPct: Number(data.upPct) || 50,
-      downPct: Number(data.downPct) || 50,
-      live: Boolean(data.live),
-    };
+    return normalizeCrowd(mode, day, data);
   } catch {
     return null;
   }

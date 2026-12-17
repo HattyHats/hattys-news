@@ -69,14 +69,14 @@ function apiNewsPlugin() {
             const urlsList = Array.isArray(parsed)
               ? parsed.filter((u: any) => typeof u === 'string' && isAllowedUrl(u)).slice(0, 10)
               : [];
-            const results: Record<string, { items: any[] }> = {};
+            const results: Record<string, { items: any[]; stale?: boolean }> = {};
             await Promise.allSettled(
               urlsList.map(async (u: string) => {
                 try {
                   const feed = await parser.parseURL(u);
                   results[u] = { items: Array.isArray(feed.items) ? feed.items.slice(0, 22) : [] };
                 } catch {
-                  results[u] = { items: [] };
+                  results[u] = { items: [], stale: true };
                 }
               })
             );
@@ -403,6 +403,16 @@ function apiNewsPlugin() {
 
 export default defineConfig(() => {
   return {
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-runtime';
+            if (/node_modules\/(motion|motion-dom|motion-utils|framer-motion)\//.test(id)) return 'motion';
+          }
+        }
+      }
+    },
     plugins: [
       react(), 
       tailwindcss(),
@@ -413,23 +423,10 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
-          globPatterns: ['**/*.{js,css,ico,png,svg,webmanifest}'],
-          navigateFallback: null,
+          globPatterns: ['**/*.{html,js,css,ico,png,svg,webmanifest}'],
+          navigateFallback: '/index.html',
+          navigateFallbackAllowlist: [/^\/(?:index\.html)?(?:\?|$)/],
           runtimeCaching: [
-            {
-              // Navigation requests (opening the web app, Chrome app, or website)
-              // NetworkFirst without precached index.html ensures online users always get newest deploys immediately!
-              urlPattern: ({ request }) => request.mode === 'navigate',
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'hatty-html-cache-v3',
-                networkTimeoutSeconds: 2.5,
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 24 * 60 * 60,
-                },
-              },
-            },
             {
               // Live APIs: Always fetch from network
               urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
@@ -484,7 +481,8 @@ export default defineConfig(() => {
       },
     },
     server: {
-      port: 4000,
+      host: '127.0.0.1',
+      port: 5173,
       strictPort: false,
       hmr: process.env.DISABLE_HMR !== 'true',
     },

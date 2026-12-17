@@ -1,3 +1,4 @@
+import {EventDates} from './EventDates';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion } from 'motion/react';
 import { X, Calendar, Clock, Copy, Check, Radio } from 'lucide-react';
@@ -13,7 +14,7 @@ export function CatalystCalendarModal({
   onClose: () => void;
   activeMode: AppMode;
 }) {
-  const [catFilter, setCatFilter] = useState<'all' | 'macro' | 'crypto' | 'earnings' | 'geopolitics'>('all');
+  const [catFilter, setCatFilter] = useState('dates');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const events = useMemo(() => getUpcomingCatalysts(), []);
   const onCloseRef = useRef(onClose);
@@ -75,7 +76,7 @@ export function CatalystCalendarModal({
             <div className="flex items-center gap-2 mb-1">
               <Calendar className={`w-4 h-4 ${activeMode === 'world' ? 'text-blue-400' : 'text-[var(--accent)]'}`} />
               <span className="font-mono text-[10px] sm:text-[11px] font-bold tracking-widest uppercase text-[var(--ink-muted)]">
-                RECURRING SCHEDULE // REFERENCE ONLY
+                SCHEDULE & REFERENCE
               </span>
             </div>
             <h2 className="font-display text-xl sm:text-2xl text-[var(--ink)] tracking-wide truncate">
@@ -96,7 +97,8 @@ export function CatalystCalendarModal({
         {/* Filter Pills Bar */}
         <div className="px-4 py-2 border-b border-[var(--border)] bg-[var(--bg)] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
           {[
-            { id: 'all', label: 'ALL CATALYSTS' },
+            {id:'dates',label:'Upcoming dates'},
+            { id: 'all', label: 'Reference guide' },
             { id: 'macro', label: '🏛️ MACRO & FED' },
             { id: 'crypto', label: '⚡ CRYPTO & ETFs' },
             { id: 'earnings', label: '🔬 TECH & AI' },
@@ -104,7 +106,7 @@ export function CatalystCalendarModal({
           ].map(tab => (
             <button
               key={tab.id}
-              onClick={() => setCatFilter(tab.id as any)}
+              aria-pressed={catFilter===tab.id} onClick={() => setCatFilter(tab.id)}
               className={`px-3 py-1.5 rounded-lg font-mono text-[11px] font-bold shrink-0 border transition-all cursor-pointer ${
                 catFilter === tab.id
                   ? 'bg-[var(--accent)] text-white border-[var(--accent)] shadow-sm'
@@ -116,16 +118,9 @@ export function CatalystCalendarModal({
           ))}
         </div>
 
-        {/* Reference-only disclaimer */}
-        <div className="px-4 py-2 border-b border-[var(--border)] bg-amber-500/8 text-amber-600 dark:text-amber-400 text-[10px] sm:text-[11px] font-mono font-bold flex items-start gap-1.5 shrink-0">
-          <span className="shrink-0">ⓘ</span>
-          <span>
-            Recurring cadence only. Hatty&apos;s News does not ingest a live economic calendar, so these are typical release windows — not scheduled dates.
-          </span>
-        </div>
-
         {/* Scrollable Events List (Smooth Mobile Touch-Pan) */}
         <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-3.5 touch-pan-y touch-scroll scrollbar-thin">
+          {catFilter==='dates'?<EventDates/>:<p className="text-sm">Typical release windows only. Use Upcoming dates for scheduled events.</p>}
           {filteredEvents.map(ev => {
             return (
               <div
@@ -194,7 +189,7 @@ export function CatalystCalendarModal({
         <div className="flex items-center justify-between gap-3 p-3 sm:p-4 border-t border-[var(--border)] bg-[var(--surface-solid)] shrink-0 z-20 text-[10px] sm:text-[11px] font-mono text-[var(--ink-muted)]">
           <div className="flex items-center gap-1.5 text-[var(--ink-muted)] font-bold">
             <Radio className="w-3 h-3" />
-            <span>REFERENCE SCHEDULE · NOT A LIVE FEED</span>
+            <span>HATTY'S NEWS / CALENDAR</span>
           </div>
 
           <button

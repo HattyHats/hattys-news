@@ -7,14 +7,14 @@ import {
   findTopHeadlinesForAsset,
 } from './TickerMoverPopover';
 
-const PRODUCT_IDS = Object.keys(DEFAULT_TOKENS);
+import { watchPrices, marketStatus, type Board } from '../../utils/marketStream';
 
 interface LiveTickerProps {
   activeQuery?: string;
   articles?: Article[];
   onSelectSymbol?: (symbol: string) => void;
   onOpenArticle?: (article: Article) => void;
-  onBatchPriceTick?: (updates: Record<string, { price: number; change?: number; formatted: string }>) => void;
+  onBatchPriceTick?: (updates: Record<string, { price: number; change?: number; formatted: string; at: number }>) => void;
 }
 
 function formatCryptoPrice(rawPrice: number): string {
@@ -90,255 +90,35 @@ export const LiveTicker = memo(function LiveTicker({
     [hoveredTicker?.symbol, articles]
   );
 
-  // Buffer high-frequency Coinbase WS messages and flush cleanly in batches
-  const uiPendingRef = useRef<Record<string, { price: number; open: number; change?: number; formatted: string; sym: string }>>({});
-  const parentPendingRef = useRef<Record<string, { price: number; change?: number; formatted: string }>>({});
-  const flashResetTimerRef = useRef<number | null>(null);
-
+  const [board, setBoard] = useState<Board>({});
   useEffect(() => {
-    let cancelled = false;
-    const fetchInitial = async () => {
-      try {
-        const cgRes = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,dogecoin,ripple,near,cardano,binancecoin,avalanche-2,chainlink&vs_currencies=usd&include_24hr_change=true');
-        if (cgRes.ok && !cancelled) {
-          const cg = await cgRes.json();
-          // `usd_24h_change` can be missing while `usd` is present. Missing means
-          // unknown, not 0.00% — leave changeKnown false and send no change up.
-          const num = (value: unknown): number | undefined =>
-            typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-          const map: Record<string, { price?: number; change?: number }> = {
-            'BTC-USD': { price: num(cg.bitcoin?.usd), change: num(cg.bitcoin?.usd_24h_change) },
-            'ETH-USD': { price: num(cg.ethereum?.usd), change: num(cg.ethereum?.usd_24h_change) },
-            'SOL-USD': { price: num(cg.solana?.usd), change: num(cg.solana?.usd_24h_change) },
-            'DOGE-USD': { price: num(cg.dogecoin?.usd), change: num(cg.dogecoin?.usd_24h_change) },
-            'XRP-USD': { price: num(cg.ripple?.usd), change: num(cg.ripple?.usd_24h_change) },
-            'NEAR-USD': { price: num(cg.near?.usd), change: num(cg.near?.usd_24h_change) },
-            'ADA-USD': { price: num(cg.cardano?.usd), change: num(cg.cardano?.usd_24h_change) },
-          };
-
-          const extraTapeMap: Record<string, { price?: number; change?: number }> = {
-            BNB: { price: num(cg.binancecoin?.usd), change: num(cg.binancecoin?.usd_24h_change) },
-            AVAX: { price: num(cg['avalanche-2']?.usd), change: num(cg['avalanche-2']?.usd_24h_change) },
-            LINK: { price: num(cg.chainlink?.usd), change: num(cg.chainlink?.usd_24h_change) },
-          };
-
-          const parentUpdates: Record<string, { price: number; change?: number; formatted: string }> = {};
-          setTokens(prev => {
-            const next = { ...prev };
-            for (const [id, val] of Object.entries(map)) {
-              if (!val.price || !next[id]) continue;
-              const formatted = formatCryptoPrice(val.price);
-              const hasChange = typeof val.change === 'number';
-              next[id] = {
-                ...next[id],
-                price: val.price,
-                ...(hasChange ? { change24h: val.change as number, changeKnown: true } : {}),
-                formatted,
-              };
-              parentUpdates[next[id].symbol] = hasChange
-                ? { price: val.price, change: val.change, formatted }
-                : { price: val.price, formatted };
-            }
-            return next;
-          });
-          for (const [sym, val] of Object.entries(extraTapeMap)) {
-            if (!val.price) continue;
-            const formatted = formatCryptoPrice(val.price);
-            parentUpdates[sym] = typeof val.change === 'number'
-              ? { price: val.price, change: val.change, formatted }
-              : { price: val.price, formatted };
-          }
-          if (Object.keys(parentUpdates).length > 0 && !cancelled) {
-            onBatchRef.current?.(parentUpdates);
-          }
-        }
-      } catch {}
-
-      const cbParentUpdates: Record<string, { price: number; change?: number; formatted: string }> = {};
-      await Promise.allSettled(
-        PRODUCT_IDS.map(async (id) => {
-          try {
-            const res = await fetch(`https://api.exchange.coinbase.com/products/${id}/ticker`);
-            if (!res.ok || cancelled) return;
-            const data = await res.json();
-            if (data && data.price && !cancelled) {
-              const rawPrice = parseFloat(data.price);
-              const sym = id.split('-')[0];
-              const formatted = formatCryptoPrice(rawPrice);
-              // /ticker does not return open_24h. Without a real 24h open we must not
-              // invent a 0.00% move — keep the last known change and send no change up.
-              const rawOpen = parseFloat(data.open_24h);
-              const hasOpen = Number.isFinite(rawOpen) && rawOpen > 0;
-              setTokens(prev => {
-                const current = prev[id];
-                if (!current) return prev;
-                const prevOpen = hasOpen ? rawOpen : current.open24h;
-                const change = hasOpen && prevOpen > 0 ? ((rawPrice - prevOpen) / prevOpen) * 100 : current.change24h;
-                return {
-                  ...prev,
-                  [id]: {
-                    ...current,
-                    price: rawPrice,
-                    open24h: prevOpen,
-                    change24h: change,
-                    changeKnown: current.changeKnown === true || hasOpen,
-                    formatted,
-                  }
-                };
-              });
-              cbParentUpdates[sym] = { price: rawPrice, change: hasOpen ? ((rawPrice - rawOpen) / rawOpen) * 100 : undefined, formatted };
-            }
-          } catch {}
-        })
-      );
-      if (Object.keys(cbParentUpdates).length > 0 && !cancelled) {
-        onBatchRef.current?.(cbParentUpdates);
+    const sent:Record<string,number> = {};
+    let lastBatch=0;
+    return watchPrices(next=>{
+      setBoard(next);
+      const updates:Record<string,{price:number;change?:number;formatted:string;at:number}> = {};
+      for(const [symbol,tick] of Object.entries(next)){
+        if(sent[symbol]===tick.at || marketStatus(tick)==='Stale') continue;
+        updates[symbol]={...tick,formatted:formatCryptoPrice(tick.price)};
       }
-    };
-    fetchInitial();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    let ws: WebSocket | null = null;
-    let reconnectTimeout: number | null = null;
-    let isDisposed = false;
-
-    const connect = () => {
-      if (isDisposed) return;
-      try {
-        ws = new WebSocket('wss://ws-feed.exchange.coinbase.com');
-
-        ws.onopen = () => {
-          ws?.send(JSON.stringify({
-            type: 'subscribe',
-            product_ids: PRODUCT_IDS,
-            channels: ['ticker']
-          }));
-        };
-
-        ws.onmessage = (event) => {
-          try {
-            const data = JSON.parse(event.data);
-            if (data.type === 'ticker' && data.product_id && data.price) {
-              const productId = data.product_id as string;
-              const rawPrice = parseFloat(data.price);
-              const rawOpen = parseFloat(data.open_24h);
-              const hasOpen = Number.isFinite(rawOpen) && rawOpen > 0;
-              const change = hasOpen ? ((rawPrice - rawOpen) / rawOpen) * 100 : undefined;
-              const sym = productId.split('-')[0];
-              const formatted = formatCryptoPrice(rawPrice);
-
-              uiPendingRef.current[productId] = { price: rawPrice, open: hasOpen ? rawOpen : 0, change, formatted, sym };
-              parentPendingRef.current[sym] = { price: rawPrice, change, formatted };
-            }
-          } catch {}
-        };
-
-        ws.onclose = () => {
-          if (!isDisposed) {
-            reconnectTimeout = window.setTimeout(connect, 3000);
-          }
-        };
-
-        ws.onerror = () => {
-          ws?.close();
-        };
-      } catch {
-        if (!isDisposed) {
-          reconnectTimeout = window.setTimeout(connect, 3000);
-        }
+      if(Date.now()-lastBatch>=5000 && Object.keys(updates).length){
+        lastBatch=Date.now();
+        for(const [symbol,tick] of Object.entries(updates)) sent[symbol]=tick.at;
+        onBatchRef.current?.(updates);
       }
-    };
-
-    connect();
-
-    // Flush ticker UI at most every 1.5s (and skip when tab is hidden)
-    const uiInterval = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      const updates = uiPendingRef.current;
-      const keys = Object.keys(updates);
-      if (keys.length === 0) return;
-      uiPendingRef.current = {};
-
-      let anyFlash = false;
-      setTokens(cur => {
-        const next = { ...cur };
-        for (const productId of keys) {
-          const u = updates[productId];
-          const prevPrice = cur[productId]?.price ?? u.price;
-          const flash = u.price > prevPrice ? 'up' : u.price < prevPrice ? 'down' : null;
-          if (flash) anyFlash = true;
-          const prevToken = cur[productId];
-          next[productId] = {
-            symbol: u.sym,
-            name: productId,
-            price: u.price,
-            open24h: u.open > 0 ? u.open : (prevToken?.open24h ?? 0),
-            change24h: u.change ?? prevToken?.change24h ?? 0,
-            changeKnown: prevToken?.changeKnown === true || u.change !== undefined,
-            flash,
-            formatted: u.formatted,
-          };
+      setTokens(prev=>{
+        const out={...prev};
+        for(const [id,token] of Object.entries(prev)){
+          const tick=next[token.symbol];
+          if(!tick) continue;
+          const diff=token.price ? tick.price-token.price : 0;
+          out[id]={...token,price:tick.price,formatted:formatCryptoPrice(tick.price),
+            changeKnown:tick.change!==undefined,change24h:tick.change??Number.NaN,
+            flash:diff>0?'up':diff<0?'down':null};
         }
-        return next;
+        return out;
       });
-
-      if (anyFlash) {
-        if (flashResetTimerRef.current !== null) {
-          window.clearTimeout(flashResetTimerRef.current);
-        }
-        flashResetTimerRef.current = window.setTimeout(() => {
-          flashResetTimerRef.current = null;
-          setTokens(cur => {
-            let changed = false;
-            const next = { ...cur };
-            for (const key of Object.keys(next)) {
-              if (next[key].flash !== null) {
-                changed = true;
-                next[key] = { ...next[key], flash: null };
-              }
-            }
-            return changed ? next : cur;
-          });
-        }, 450);
-      }
-    }, 1500);
-
-    // Flush the very first WS batch quickly (1.5s) so bottom tape & Markets rail
-    // don't stay blank on "—", then throttle parent updates every 6s to avoid churn.
-    let hasFlushedParentOnce = false;
-    const flushParentBatch = () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      const batch = parentPendingRef.current;
-      if (Object.keys(batch).length === 0) return;
-      parentPendingRef.current = {};
-      hasFlushedParentOnce = true;
-      onBatchRef.current?.(batch);
-    };
-
-    const initialParentTimer = window.setTimeout(() => {
-      if (!hasFlushedParentOnce) flushParentBatch();
-    }, 1500);
-
-    const parentInterval = window.setInterval(flushParentBatch, 6000);
-
-    return () => {
-      isDisposed = true;
-      if (reconnectTimeout !== null) window.clearTimeout(reconnectTimeout);
-      if (flashResetTimerRef.current !== null) window.clearTimeout(flashResetTimerRef.current);
-      window.clearTimeout(initialParentTimer);
-      window.clearInterval(uiInterval);
-      window.clearInterval(parentInterval);
-      if (ws) {
-        ws.onclose = null;
-        ws.onerror = null;
-        ws.onmessage = null;
-        ws.close();
-      }
-    };
+    });
   }, []);
 
   const cleanActive = activeQuery.trim().replace(/^\$/, '').toLowerCase();
@@ -347,7 +127,9 @@ export const LiveTicker = memo(function LiveTicker({
     <>
       <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-1">
         {(Object.values(tokens) as TickerToken[]).map((t) => {
-          const hasQuote = t.price > 0;
+          const tick = board[t.symbol];
+          const status = marketStatus(tick);
+          const hasQuote = t.price > 0 && status !== 'Stale';
           const hasChange = t.changeKnown === true;
           const isUp = t.change24h >= 0;
           const isBigMover = hasQuote && hasChange && Math.abs(t.change24h) >= 2;
@@ -361,7 +143,7 @@ export const LiveTicker = memo(function LiveTicker({
                 setHoveredTicker(null);
                 onSelectSymbol?.(t.symbol);
               }}
-              onMouseEnter={(e) => handlePillEnter(t, e.currentTarget)}
+              onMouseEnter={(e) => hasQuote && handlePillEnter(t, e.currentTarget)}
               onMouseLeave={handlePillLeave}
               title={
                 !hasQuote
@@ -395,6 +177,7 @@ export const LiveTicker = memo(function LiveTicker({
               )}
               <span className={`font-bold ${isSelected ? 'text-[var(--accent)]' : ''}`}>{t.symbol}</span>
               <span className="font-semibold">{hasQuote ? t.formatted : '—'}</span>
+              <span className="quote-status" data-state={status} title={tick ? tick.source + ' · ' + new Date(tick.at).toLocaleTimeString() : 'Waiting for quotes'}>{status}</span>
               {hasQuote && hasChange && (
                 <span
                   className={`text-[10px] font-bold flex items-center ${

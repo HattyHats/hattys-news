@@ -4,6 +4,7 @@ import { X, Bell, BellRing, BellOff, Zap, Smartphone, ShieldCheck, ExternalLink,
 import { AppMode } from '../../types';
 
 export function NotificationModal({
+  schedule,
   isOpen,
   onClose,
   isEnabled,
@@ -17,6 +18,7 @@ export function NotificationModal({
   onAddRadarTerm,
   onRemoveRadarTerm,
 }: {
+  schedule?: React.ReactNode;
   isOpen: boolean;
   onClose: () => void;
   isEnabled: boolean;
@@ -161,6 +163,7 @@ export function NotificationModal({
             </div>
           </div>
 
+          {schedule}
           {/* Feature 8: Personal Radar Push Alerts ("Alert Me Only On My Desk Topics") */}
           {onToggleRadarOnlyAlerts && (
             <div className="mb-5 p-3.5 rounded-xl border border-cyan-500/35 bg-cyan-500/8 text-left space-y-2.5">

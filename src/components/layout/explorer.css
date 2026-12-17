@@ -1,0 +1,33 @@
+.explorer{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:24px;margin:12px 0}
+.explorer-feed{padding-left:20px;border-left:1px solid var(--border)}
+.explorer-feed .desk-story{border-top:1px solid var(--border);padding-block:10px}
+.explorer-feed .desk-story:hover{color:var(--highlight)}
+.heatmap{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+.heatmap button{grid-column:span 2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:8px;min-height:104px;color:white;padding:14px 0;font-variant-numeric:tabular-nums}
+.heatmap button:only-child{grid-column:span 6}
+.heatmap button b{font-size:clamp(16px,2vw,25px);letter-spacing:-.04em}
+.heatmap button strong{font:700 15px var(--body-font);letter-spacing:.1em}
+.heatmap button span{font-size:12px}
+.heatmap button[aria-pressed=true],.heatmap button:hover{box-shadow:inset 0 0 0 2px white;color:white}
+.atlas{display:block;width:100%;background:radial-gradient(ellipse at 50% 40%,#122947,#081421);border-radius:10px}
+.atlas path{stroke:#0b1726;stroke-width:.65;cursor:pointer}
+.atlas path:hover{stroke:#fff;stroke-width:1;filter:brightness(1.25)}
+.map-header,.country-shortcuts,.atlas-key{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.map-header{justify-content:space-between;margin:0 0 6px}
+.country-shortcuts button,.map-header button{padding:4px 10px;font-size:12px;border-radius:6px}
+.country-shortcuts button[aria-pressed=true],.map-header button[aria-pressed=true]{color:var(--highlight);background:var(--bg2)}
+.atlas-key{justify-content:center;gap:12px;font-size:11px;margin:12px 0}
+.atlas-key span:before{content:"";display:inline-block;width:9px;height:9px;margin-right:4px;border-radius:2px;background:#28394d}
+.atlas-key span:nth-child(2):before{background:#285892}
+.atlas-key span:nth-child(3):before{background:#318ad3}
+.atlas-key span:nth-child(4):before{background:#69d9ff}
+.atlas-key span:nth-child(5):before{background:#ffcc70}
+.explorer select{width:100%;padding:9px;font-size:16px;color:var(--ink);background:var(--bg2);border:1px solid var(--border);border-radius:8px;margin-bottom:6px}
+@media(max-width:850px){
+.explorer{grid-template-columns:1fr;gap:8px}
+.explorer-feed{padding:10px 0 0;border:none;border-top:1px solid var(--border)}
+.heatmap button{padding:8px 0;min-height:76px}
+.heatmap button span{font-size:11px}
+.heatmap button strong{font-size:13px}
+.atlas-key{gap:7px}
+}

@@ -1,0 +1,37 @@
+.issue-preview img{width:100%;max-width:460px;height:auto;border-radius:10px;border:1px solid var(--border)}
+.issue-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);gap:28px;margin:20px 0}
+.issue-grid>section:first-child>h3{font:700 30px/1.1 var(--reading);letter-spacing:-.03em}
+.issue-grid article{border-top:1px solid var(--border);padding-bottom:10px}
+.issue-link,.share-issue,.event-dates a{color:var(--highlight);font-size:12px;font-weight:700}
+.edition-options button,.share-issue{display:inline-flex;align-items:center;gap:8px}
+.share-issue{margin-bottom:10px}
+.tone-box{align-self:start;background:var(--bg2);border:1px solid var(--border);padding:16px;border-radius:12px}
+.tone-box>button{display:grid;grid-template-columns:52px 1fr 34px;align-items:center;width:100%;text-align:left;font-size:12px;gap:6px;padding:4px}
+.tone-box>button[aria-pressed=true]{color:var(--highlight);background:var(--surface)}
+.tone-box>button:disabled{cursor:default;opacity:.55}
+.tone-box b{text-align:right}
+.tone-box button span{display:flex;border-radius:3px;height:15px;overflow:hidden;background:var(--border)}
+.tone-key{display:flex;flex-wrap:wrap;gap:8px;font-size:11px;margin:12px 0}
+.tone-key span:before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+.tone-key span:first-child:before,.tone-box i:first-child{background:#2ab897}
+.tone-key span:nth-child(2):before,.tone-box i:nth-child(2){background:#8293ab}
+.tone-key span:last-child:before,.tone-box i:last-child{background:#ef6977}
+.event-dates h3{font:700 24px var(--reading)}
+.event-dates p{font-size:13px;line-height:1.6;color:var(--ink-muted);margin:5px 0}
+.event-dates button{padding:9px 12px;font-size:13px;border-radius:8px;cursor:pointer;margin:10px 0}
+.event-dates button[aria-pressed=true]{color:var(--highlight);background:var(--bg)}
+.event-dates article{display:flex;gap:14px;border-top:1px solid var(--border);flex-wrap:wrap;align-items:center;padding:14px 0}
+.event-dates article>div{margin-right:auto}
+.event-dates a:hover{text-decoration:underline}
+@media(max-width:1050px){#main-feed .daily-desk .desk-nav h2{display:none}}
+@media(max-width:790px){
+.issue-grid{grid-template-columns:1fr;gap:12px}
+#main-feed .daily-desk .desk-nav button{padding-inline:4px;font-size:12px}
+#main-feed .daily-desk .desk-nav button svg{display:none}
+}
+@media(max-width:510px){
+#main-feed .daily-desk .desk-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+#main-feed .daily-desk .desk-nav button{background:var(--surface);min-height:38px}
+#main-feed .daily-desk .desk-nav button[aria-expanded=true]{background:var(--bg2);box-shadow:inset 0 -2px var(--highlight)}
+.event-dates article>div{flex-basis:100%}
+}

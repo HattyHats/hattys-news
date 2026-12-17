@@ -1,0 +1,39 @@
+.front-desk{margin:10px 0 4px}
+.front-band{display:grid;grid-template-columns:1.3fr 1fr 1fr;background:radial-gradient(ellipse at 0 100%,#553143,transparent 52%),linear-gradient(110deg,#151d2f,#18283d);border-radius:12px;border:1px solid #374155;overflow:hidden}
+.front-band button{color:#fff;display:flex;align-items:center;text-align:left;gap:12px;padding:13px 18px;font-size:15px;line-height:1.25}
+.front-band button+button{border-left:1px solid #ffffff30}
+.front-band svg{width:21px;flex:none;color:#96d6f7}
+.front-band button:first-child svg{color:#ffbd89}
+.front-band button:first-child svg:last-child{margin-left:auto;width:16px}
+.front-band button[aria-expanded=true] svg:last-child{transform:rotate(90deg)}
+.front-band small,.front-pick small{display:block;font-size:10px;letter-spacing:.09em;text-transform:uppercase;margin-bottom:3px;color:#ccd5e6}
+.daily-desk .front-band button:is(:hover,:focus-visible,[aria-expanded=true]){background:#ffffff16;color:white;outline-offset:-3px}
+.front-inner{padding:16px;background:var(--surface);border:1px solid var(--border);border-radius:12px;margin-top:6px}
+.front-inner h3{font:700 23px/1.2 var(--reading);letter-spacing:-.03em;margin:8px 0}
+.front-inner p{font-size:15px;line-height:1.65;max-width:70ch;margin:5px 0 14px}
+.front-pick{display:flex;align-items:center;gap:14px;width:100%;border-top:1px solid var(--border);text-align:left;padding:12px 0;font-size:15px}
+.front-pick b{font:italic 24px Georgia;color:var(--highlight)}
+.front-pick small{color:var(--ink-muted)}
+.week-chart,.mood-bars,.mood-labels{display:flex;gap:3px;align-items:end;justify-content:space-between;margin:12px 0}
+.week-chart div,.mood-labels span{flex:1;text-align:center;font-size:12px}
+.week-chart i,.mood-labels b,.week-chart small{display:block}
+.trend-desk .week-chart i{background:#519dc5;border-radius:4px 4px 0 0;margin:3px auto;width:70%}
+.week-chart div:last-child i{background:var(--accent)}
+.mood-bars{height:78px;border-bottom:1px solid var(--border);background:linear-gradient(transparent 49%,var(--border) 50%,transparent 51%)}
+.mood-bars i{flex:1;border-radius:3px 3px 0 0}
+.mood-history{padding:12px;border:1px solid var(--border);border-radius:12px}
+@media(max-width:780px){
+ .front-band button{padding:11px 9px;font-size:13px;gap:7px}
+ .front-band button:first-child svg:last-child{display:none}
+ .front-band small{font-size:9px}
+}
+@media(max-width:560px){
+ .front-band{grid-template-columns:1fr 1fr}
+ .front-band button:first-child{grid-column:1/-1;border-bottom:1px solid #ffffff30;justify-content:start}
+ .front-band button:first-child span{display:flex;align-items:center;flex-direction:row-reverse;justify-content:space-between;flex:1;font:700 19px var(--reading)}
+ .front-band button:first-child small{margin:0;font:600 9px system-ui}
+ .front-band button:nth-child(2){border-left:0}
+ .front-band button{padding:9px 10px}
+ .front-band svg{width:17px}
+ .front-inner{padding:10px}
+}

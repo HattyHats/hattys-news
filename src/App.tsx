@@ -1,3 +1,23 @@
+import {updatePageMeta} from './utils/pageMeta';
+import {usePriceAlerts,AlertBanner} from './components/layout/PriceAlerts';
+import {mergeArchive,readArchive,storeArchive} from './utils/editions';
+import { ReaderPoll } from './components/layout/ReaderPoll';
+import './press.css';
+import {sentimentHistory} from './utils/frontDesk';
+import {ReaderGoals,useGoals} from './components/layout/ReaderGoals';
+import {isTech} from './utils/readerGoals';
+import {coins as profileCoins} from './utils/marketStream'
+import {catalog} from './utils/lessons'
+import {hubPath,readHub} from './utils/editionHub'
+import './editionHub.css'
+import './launch.css'
+import {SiteInfo} from './components/layout/SiteInfo'
+import { DailyDesk } from './components/layout/DailyDesk';
+import { StoryWatch, useStoryWatch } from './components/layout/StoryWatch';
+import {canNotify} from './utils/editionPrefs';
+import {AlertSchedule,RailOrder,useEditionSettings} from './components/layout/EditionSettings';
+import './personal.css';
+import { feedStatus, lastFeedTime, scheduleNewsRefresh, storyKey, alertCandidate, publisherLink, shareStory } from './utils/feedHealth';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -122,7 +142,7 @@ function pickFeedThumbnail(item: any): string {
 
 // Modular Components (Core above-the-fold eagerly loaded; heavy drawers/modals/views code-split on demand)
 import { Header } from './components/layout/Header';
-import { MorningBrief } from './components/layout/MorningBrief';
+const MorningBrief = lazy(() => import('./components/layout/MorningBrief').then(m=>({default:m.MorningBrief})));
 import { FilterTabs } from './components/layout/FilterTabs';
 import { MobileTabBar } from './components/layout/MobileTabBar';
 import {
@@ -152,6 +172,8 @@ const DoomsdayModal = lazy(() =>
 const CatalystCalendarModal = lazy(() =>
   import('./components/modals/CatalystCalendarModal').then(m => ({ default: m.CatalystCalendarModal }))
 );
+const EditionHub=lazy(()=>import('./components/layout/EditionHub'))
+const Portfolio = lazy(()=>import('./components/layout/Portfolio'));
 const NotificationModal = lazy(() =>
   import('./components/modals/NotificationModal').then(m => ({ default: m.NotificationModal }))
 );
@@ -181,7 +203,9 @@ export default function App() {
   const initialUrlParams = useMemo(() => {
     if (typeof window === 'undefined') return { mode: 'crypto' as AppMode, story: '', q: '', topic: '' };
     const sp = new URLSearchParams(window.location.search);
-    const m = sp.get('mode') === 'world' ? ('world' as AppMode) : ('crypto' as AppMode);
+    let preferred = '';
+    try { preferred = localStorage.getItem('hattys_mode') || ''; } catch {}
+    const m = (sp.get('mode') || preferred) === 'world' ? ('world' as AppMode) : ('crypto' as AppMode);
     return {
       mode: m,
       story: sp.get('story') || '',
@@ -190,6 +214,17 @@ export default function App() {
     };
   }, []);
 
+  const {credit,goals,temporary}=useGoals();
+  const [tech,setTech]=useState(()=>initialUrlParams.mode==='world'&&new URLSearchParams(window.location.search).get('edition')==='tech');
+  const [hub,setHub]=useState(()=>readHub(window.location.search,Object.keys(profileCoins),catalog.map(l=>l[0]),initialUrlParams.mode==='crypto'))
+  function navigateHub(next:string){
+    const base=new URL(window.location.href)
+    base.searchParams.set('mode',mode)
+    window.history.replaceState({},'',hubPath(base.href,next))
+    if(next){setQuery('');setActiveRegion('all');setFilter('all');setPortfolio(false)}
+    setHub(next)
+    requestAnimationFrame(()=>document.getElementById('hub-start')?.scrollIntoView({block:'start'}))
+  }
   const [mode, setMode] = useState<AppMode>(initialUrlParams.mode);
   const initialCached = useMemo(() => loadCachedArticlesForMode(initialUrlParams.mode), [initialUrlParams.mode]);
   const [articles, setArticles] = useState<Article[]>(initialCached);
@@ -198,6 +233,7 @@ export default function App() {
   const [filter, setFilter] = useState(initialUrlParams.topic || 'all');
   const [activeRegion, setActiveRegion] = useState<WorldRegionId>('all');
   const [catchUpDismissed, setCatchUpDismissed] = useState(false);
+  const [missingStory, setMissingStory] = useState<string | null>(null);
   const pendingDeepLinkRef = useRef<{ story: string; q: string } | null>(
     initialUrlParams.story || initialUrlParams.q
       ? { story: initialUrlParams.story, q: initialUrlParams.q }
@@ -217,25 +253,37 @@ export default function App() {
   const refreshToastTimerRef = useRef<number | null>(null);
   const notifToastTimerRef = useRef<number | null>(null);
 
-  // Feature 2: Terminal Pro View Mode Toggle (Grid vs. Dense Wire)
   const [viewMode, setViewMode] = useState<ViewLayoutMode>(() => {
     try {
-      const saved = localStorage.getItem('hattys_view_mode');
-      return saved === 'wire' ? 'wire' : 'grid';
-    } catch {
-      return 'grid';
-    }
+      const saved = localStorage.getItem('hattys_layout_v2');
+      if (saved === 'front' || saved === 'grid' || saved === 'wire') return saved;
+      if (localStorage.getItem('hattys_view_mode') === 'wire') return 'wire';
+    } catch {}
+    return 'front';
   });
-
-  const toggleViewMode = () => {
-    setViewMode(prev => {
-      const next = prev === 'grid' ? 'wire' : 'grid';
-      try {
-        localStorage.setItem('hattys_view_mode', next);
-      } catch {}
-      return next;
-    });
+  const [showMarkets, setShowMarkets] = useState(() => {
+    try { return localStorage.getItem('hattys_hide_ticker') !== '1'; } catch { return true; }
+  });
+  const alerts=usePriceAlerts();
+  const settings=useEditionSettings(mode);
+  const [portfolio,setPortfolio]=useState(false);
+  const [showTools,setShowTools] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  useEffect(() => {
+    if (filter !== 'all' || activeRegion !== 'all') setShowTools(true);
+    if(query||filter!=='all'||activeRegion!=='all'){
+      setHub('')
+      if(!pendingDeepLinkRef.current&&/[?&](desk|coin|lesson)=/.test(location.search))
+        window.history.replaceState({},'',hubPath(location.href,''))
+    }
+    setShowDetails(Boolean(query) || filter !== 'all' || activeRegion !== 'all');
+  }, [Boolean(query), filter, activeRegion]);
+  const chooseLayout = (layout: ViewLayoutMode) => {
+    setViewMode(layout);
+    setFocusedIdx(null);
+    try { localStorage.setItem('hattys_layout_v2', layout); } catch {}
   };
+  const toggleViewMode = () => chooseLayout(viewMode === 'front' ? 'grid' : viewMode === 'grid' ? 'wire' : 'front');
 
   // Modals & Navigation
   const [fearGreed, setFearGreed] = useState<FearGreedData | null>(null);
@@ -251,6 +299,11 @@ export default function App() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [refreshToast, setRefreshToast] = useState<{ message: string; active: boolean } | null>(null);
   const fetchSeqRef = useRef(0);
+  const syncBusy = useRef(false);
+  const [syncing, setSyncing] = useState(true);
+  const [received, setReceived] = useState<number | null>(null);
+  const [lastSync, setLastSync] = useState(() => lastFeedTime(initialUrlParams.mode));
+  const feedTotal = mode === 'world' ? WORLD_FEEDS.length : CRYPTO_FEEDS.length;
   const bottomShellRef = useRef<HTMLDivElement | null>(null);
 
   // Perspective Comparator & Story Timeline Modal State
@@ -260,6 +313,7 @@ export default function App() {
   const [perspectiveInitialTab, setPerspectiveInitialTab] = useState<'compare' | 'timeline'>('compare');
 
   // In-App Terminal Reader Drawer State
+  const [storyPage,setStoryPage]=useState(()=>typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('page')==='story');
   const [readerArticle, setReaderArticle] = useState<Article | null>(null);
   const [hasOpenedReader, setHasOpenedReader] = useState(false);
 
@@ -435,19 +489,22 @@ export default function App() {
   const [dailyCalls, setDailyCalls] = useState<DailyCallRecord[]>(() => loadDailyCalls());
   const [dailyCallCrowd, setDailyCallCrowd] = useState<DailyCallCrowdData | null>(null);
 
+  const callDay = getLocalDateStr();
+  const crowdRequest = useRef(0);
   useEffect(() => {
+    const request = ++crowdRequest.current;
     let cancelled = false;
     setDailyCallCrowd(null);
     const today = getLocalDateStr();
     fetchDailyCallCrowd(mode, today).then(data => {
-      if (!cancelled && data) {
+      if (!cancelled && request === crowdRequest.current && data) {
         setDailyCallCrowd(data);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [mode]);
+  }, [mode, callDay]);
 
   // Notifications State
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
@@ -482,7 +539,7 @@ export default function App() {
   // 60-Second Morning Brief state (persisted)
   const [showBrief, setShowBrief] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('hattys_brief_collapsed') !== '1';
+      return localStorage.getItem('hattys_brief_collapsed') === '0';
     } catch {
       return true;
     }
@@ -525,7 +582,7 @@ export default function App() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          return parsed.map((a: any) => ({ ...a, date: new Date(a.date) }));
+          return parsed.map((a: any) => ({ ...a, date: safeParseDate(a.date) }));
         }
       }
     } catch {}
@@ -557,7 +614,7 @@ export default function App() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          return parsed.map((a: any) => ({ ...a, date: new Date(a.date) }));
+          return parsed.map((a: any) => ({ ...a, date: safeParseDate(a.date) }));
         }
       }
     } catch {}
@@ -764,8 +821,10 @@ export default function App() {
     error: false,
   });
 
-  const handleBatchPriceTick = useCallback((updates: Record<string, { price: number; change?: number; formatted: string }>) => {
-    const incomingSyms = Object.keys(updates);
+  const quoteTimes = useRef<Record<string, number>>({});
+  const handleBatchPriceTick = useCallback((updates: Record<string, { price: number; change?: number; formatted: string; at:number }>) => {
+    const incomingSyms = Object.keys(updates).filter(k => Number.isFinite(updates[k].price) && updates[k].price > 0);
+    for (const symbol of incomingSyms) quoteTimes.current[symbol] = updates[symbol].at;
     if (incomingSyms.length > 0) {
       setLiveSyncedSymbols(prev => {
         let missing = false;
@@ -824,19 +883,30 @@ export default function App() {
           error: false,
         });
 
+        if (data.stale) {
+          setMarketMeta(prev => ({ ...prev, error: true }));
+          return;
+        }
         const arrivedSyms: string[] = [];
+        const streaming = new Set(Object.keys(data.crypto || {}).filter(k => Date.now() - quoteTimes.current[k] < 20000));
+        for (const group of [data.crypto, data.commodities, data.stocks]) {
+          for (const [symbol, quote] of Object.entries(group || {}) as [string, any][]) {
+            if (streaming.has(symbol) || !Number.isFinite(quote?.price) || quote.price <= 0) continue;
+            arrivedSyms.push(symbol);
+            quoteTimes.current[symbol] = Date.parse(data.asOf) || Date.now();
+          }
+        }
         setMarketQuotes(prev => {
           const next = { ...prev };
           for (const group of [data.crypto, data.commodities, data.stocks]) {
             if (!group) continue;
             for (const [k, v] of Object.entries(group as Record<string, any>)) {
-              if (!v?.price) continue;
+              if (streaming.has(k) || !Number.isFinite(v?.price) || v.price <= 0) continue;
               // Never invent a 0.0% move: require a numeric change from the feed, or
               // reuse the one we already had for this symbol.
               const change = typeof v.change24h === 'number' ? v.change24h : next[k]?.change24h;
-              if (typeof change !== 'number') continue;
-              next[k] = { price: v.price, change24h: change, formatted: v.formatted };
-              arrivedSyms.push(k);
+              const change24h = typeof change === 'number' ? change : Number.NaN;
+              next[k] = { price: v.price, change24h, formatted: v.formatted };
             }
           }
           return next;
@@ -877,18 +947,18 @@ export default function App() {
   // Feature 2: Auto-resolve any previous day's 24h Market Call once live quotes arrive
   useEffect(() => {
     if (liveSyncedSymbols.size === 0) return;
-    const { calls: resolvedCalls, changed } = resolveDueDailyCalls(dailyCalls, marketQuotes, liveSyncedSymbols);
+    const { calls: resolvedCalls, changed } = resolveDueDailyCalls(dailyCalls, marketQuotes, liveSyncedSymbols, quoteTimes.current);
     if (changed) {
       setDailyCalls(resolvedCalls);
     }
   }, [marketQuotes, liveSyncedSymbols, dailyCalls]);
 
-  const dailyCallStats = useMemo(() => computeDailyCallStats(dailyCalls, mode), [dailyCalls, mode]);
+  const dailyCallStats = computeDailyCallStats(dailyCalls, mode);
 
   const handleSubmitDailyCall = useCallback(
     (direction: 'up' | 'down') => {
       const sym: 'BTC' | 'SPY' = mode === 'world' ? 'SPY' : 'BTC';
-      if (!liveSyncedSymbols.has(sym)) return;
+      if (!liveSyncedSymbols.has(sym) || !(Date.now() - quoteTimes.current[sym] < 180000)) return;
       const quote = marketQuotes[sym];
       if (!quote || !quote.price) return;
 
@@ -897,32 +967,14 @@ export default function App() {
       setDailyCalls(prev => submitDailyCall(prev, mode, direction, quote.price));
 
       if (!alreadyCalledToday) {
-        // Optimistically update live crowd consensus & persist to /api/community (Netlify Blobs in prod)
-        setDailyCallCrowd(prev => {
-          const baseUp = prev?.mode === mode && prev?.day === today ? prev.up : 0;
-          const baseDown = prev?.mode === mode && prev?.day === today ? prev.down : 0;
-          const nextUp = baseUp + (direction === 'up' ? 1 : 0);
-          const nextDown = baseDown + (direction === 'down' ? 1 : 0);
-          const total = nextUp + nextDown;
-          const upPct = total > 0 ? Math.round((nextUp / total) * 100) : 50;
-          return {
-            mode,
-            day: today,
-            up: nextUp,
-            down: nextDown,
-            total,
-            upPct,
-            downPct: 100 - upPct,
-            live: true,
-          };
-        });
+        const request = ++crowdRequest.current;
         postDailyCallCrowd(mode, today, direction).then(synced => {
-          if (synced) setDailyCallCrowd(synced);
+          if (request === crowdRequest.current) setDailyCallCrowd(synced);
         });
       }
 
       setRefreshToast({
-        message: `🎯 Locked ${sym} ${direction === 'up' ? '▲ HIGHER' : '▼ LOWER'} @ ${quote.formatted} — scores tomorrow!`,
+        message: `🎯 Locked ${sym} ${direction === 'up' ? '▲ HIGHER' : '▼ LOWER'} @ ${quote.formatted} — scores after 24 hours!`,
         active: false,
       });
       if (refreshToastTimerRef.current) window.clearTimeout(refreshToastTimerRef.current);
@@ -974,12 +1026,15 @@ export default function App() {
   const mapRawItemsToArticles = useCallback((items: any[], feed: FeedConfig, targetMode: AppMode): Article[] => {
     if (!Array.isArray(items)) return [];
     const out: Article[] = [];
+    const articleIds = new Set<string>();
     const sliceLimit = targetMode === 'crypto' ? 22 : 18;
 
     for (let idx = 0; idx < Math.min(items.length, sliceLimit); idx++) {
       const i = items[idx];
-      const rawTitle = i.title ? i.title.trim() : (targetMode === 'world' ? 'World Wire Update' : 'Crypto Market Update');
+      if (typeof i?.title !== 'string' || !i.title.trim()) continue;
+      const rawTitle = i.title.trim();
       const title = cleanWireTitle(rawTitle);
+      if (!title) continue;
       const rawBodyHtml = i.contentEncoded || i.content || i.description || i.contentSnippet || '';
       const snippet = cleanWireSnippet(i.contentSnippet || i.description || '', title);
       const { fullText, readingMinutes } = extractReadableBody(rawBodyHtml, title);
@@ -1003,8 +1058,16 @@ export default function App() {
 
       const normId = title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 36) || String(idx);
 
+      const baseId = targetMode + '-' + feed.n + '-' + normId;
+      let id = baseId;
+      if (articleIds.has(id)) {
+        let hash = 0;
+        for (const char of String(i.link || title)) hash = (Math.imul(31, hash) + char.charCodeAt(0)) | 0;
+        id += '-' + (hash >>> 0).toString(36);
+      }
+      articleIds.add(id);
       out.push({
-        id: `${targetMode}-${feed.n}-${normId}`,
+        id,
         title,
         link: i.link || '#',
         img,
@@ -1024,7 +1087,7 @@ export default function App() {
   }, []);
 
   // Fetch individual feed with resilient 8.5s timeout
-  const fetchFeed = useCallback(async (feed: FeedConfig, targetMode: AppMode, forceRefresh = false): Promise<Article[]> => {
+  const fetchFeed = useCallback(async (feed: FeedConfig, targetMode: AppMode, sources: Set<string>, forceRefresh = false): Promise<Article[]> => {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 8500);
 
@@ -1034,22 +1097,25 @@ export default function App() {
         signal: controller.signal,
         cache: forceRefresh ? 'no-store' : 'default'
       });
-      clearTimeout(timeoutId);
-
       if (!response.ok) return [];
       const data = await response.json();
       if (!data.items || !Array.isArray(data.items)) return [];
 
-      return mapRawItemsToArticles(data.items, feed, targetMode);
+      if (response.headers.get('X-Feed-Stale') === '1') return [];
+      const items = mapRawItemsToArticles(data.items, feed, targetMode);
+      if (items.length) sources.add(feed.u);
+      return items;
     } catch {
       return [];
+    } finally {
+      clearTimeout(timeoutId);
     }
   }, [mapRawItemsToArticles]);
 
   // Fetch a batch of up to 7 feeds in a single /api/news?urls=... invocation (~80% fewer Netlify Function calls)
-  const fetchFeedBatch = useCallback(async (batch: FeedConfig[], targetMode: AppMode, forceRefresh = false): Promise<Article[]> => {
+  const fetchFeedBatch = useCallback(async (batch: FeedConfig[], targetMode: AppMode, sources: Set<string>, forceRefresh = false): Promise<Article[]> => {
     if (batch.length === 0) return [];
-    if (batch.length === 1) return fetchFeed(batch[0], targetMode, forceRefresh);
+    if (batch.length === 1) return fetchFeed(batch[0], targetMode, sources, forceRefresh);
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 9000);
@@ -1061,37 +1127,42 @@ export default function App() {
         signal: controller.signal,
         cache: forceRefresh ? 'no-store' : 'default'
       });
-      clearTimeout(timeoutId);
-
       if (!response.ok) {
-        const fallbackResults = await Promise.all(batch.map(f => fetchFeed(f, targetMode, forceRefresh)));
+        const fallbackResults = await Promise.all(batch.map(f => fetchFeed(f, targetMode, sources, forceRefresh)));
         return fallbackResults.flat();
       }
 
       const data = await response.json();
       if (!data || !data.results || typeof data.results !== 'object') {
-        const fallbackResults = await Promise.all(batch.map(f => fetchFeed(f, targetMode, forceRefresh)));
+        const fallbackResults = await Promise.all(batch.map(f => fetchFeed(f, targetMode, sources, forceRefresh)));
         return fallbackResults.flat();
       }
 
       const articlesOut: Article[] = [];
       for (const feed of batch) {
         const entry = data.results[feed.u];
-        if (entry && Array.isArray(entry.items)) {
-          articlesOut.push(...mapRawItemsToArticles(entry.items, feed, targetMode));
+        if (entry && !entry.stale && Array.isArray(entry.items)) {
+          const items = mapRawItemsToArticles(entry.items, feed, targetMode);
+          if (items.length) sources.add(feed.u);
+          articlesOut.push(...items);
         }
       }
       return articlesOut;
     } catch {
       clearTimeout(timeoutId);
-      const fallbackResults = await Promise.all(batch.map(f => fetchFeed(f, targetMode, forceRefresh)));
+      const fallbackResults = await Promise.all(batch.map(f => fetchFeed(f, targetMode, sources, forceRefresh)));
       return fallbackResults.flat();
+    } finally {
+      clearTimeout(timeoutId);
     }
   }, [fetchFeed, mapRawItemsToArticles]);
 
   // Batched Multi-Source & Rotating Discovery Pool Aggregator (Ultra-Fast First Paint + Regional Diversity)
   const loadNews = useCallback(async (force = false) => {
     const reqId = ++fetchSeqRef.current;
+    syncBusy.current = true;
+    setSyncing(true);
+    const sources = new Set<string>();
     const targetMode = mode;
     if (articlesRef.current.length === 0) setLoading(true);
     const allModeFeeds = targetMode === 'world' ? WORLD_FEEDS : CRYPTO_FEEDS;
@@ -1120,15 +1191,15 @@ export default function App() {
     try {
       const accumulated: Article[] = [];
       const seen = new Set<string>();
-      let hasFlushedEarly = false;
+      let hasFlushedEarly = articlesRef.current.length > 0;
 
       const batchPromises = batches.map(async (batch) => {
         try {
-          const batchArticles = await fetchFeedBatch(batch, targetMode, force);
+          const batchArticles = await fetchFeedBatch(batch, targetMode, sources, force);
           if (reqId !== fetchSeqRef.current) return;
 
           for (const a of batchArticles) {
-            const normKey = a.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 45);
+            const normKey = storyKey(a);
             if (!seen.has(normKey)) {
               seen.add(normKey);
               accumulated.push(a);
@@ -1151,7 +1222,7 @@ export default function App() {
           .then((hnArticles) => {
             if (reqId !== fetchSeqRef.current) return;
             for (const a of hnArticles) {
-              const normKey = a.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 45);
+              const normKey = storyKey(a);
               if (!seen.has(normKey)) {
                 seen.add(normKey);
                 accumulated.push(a);
@@ -1167,7 +1238,7 @@ export default function App() {
             .then((usgsArticles) => {
               if (reqId !== fetchSeqRef.current) return;
               for (const a of usgsArticles) {
-                const normKey = a.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 45);
+                const normKey = storyKey(a);
                 if (!seen.has(normKey)) {
                   seen.add(normKey);
                   accumulated.push(a);
@@ -1181,6 +1252,7 @@ export default function App() {
       await Promise.allSettled([...batchPromises, ...flashPromises]);
       if (reqId !== fetchSeqRef.current) return;
 
+      if (!sources.size && articlesRef.current.length) return;
       if (accumulated.length > 0) {
         const interleaved = interleaveArticlesByDiversity(accumulated, [], seed);
         let capped = interleaved.slice(0, 260);
@@ -1226,12 +1298,19 @@ export default function App() {
         }
 
         setArticles(capped);
-        saveArticlesCache(targetMode, capped);
+        if (sources.size) {
+          saveArticlesCache(targetMode, capped);
+          setLastSync(lastFeedTime(targetMode, Date.now()));
+        }
       }
     } catch (err) {
+      sources.clear();
       console.error('Failed to aggregate feeds', err);
     } finally {
       if (reqId === fetchSeqRef.current) {
+        syncBusy.current = false;
+        setReceived(sources.size);
+        setSyncing(false);
         setLoading(false);
       }
     }
@@ -1239,22 +1318,19 @@ export default function App() {
 
   const fetchFearGreed = async () => {
     try {
-      const res = await fetch(`https://api.alternative.me/fng/?limit=2&t=${Date.now()}`);
-      const data = await res.json();
-      if (data.data && data.data.length > 0) {
-        const current = data.data[0];
-        if (data.data[1]) {
-          current.previous_value = data.data[1].value;
-        }
-        setFearGreed(current);
-      }
-    } catch (e) {
-      console.error('Failed to fetch Fear & Greed Index', e);
-    }
+      const res=await fetch('https://api.alternative.me/fng/?limit=31',{signal:AbortSignal.timeout(10000)});
+      if(!res.ok)throw Error('Sentiment unavailable');
+      setFearGreed(sentimentHistory((await res.json()).data,Date.now()));
+    } catch { setFearGreed(null) }
   };
+  useEffect(()=>{
+    if(mode!=='crypto')return;
+    const id=setInterval(fetchFearGreed,3600000);
+    return ()=>clearInterval(id);
+  },[mode]);
 
   const handleManualRefresh = async () => {
-    if (loading) return;
+    if (syncBusy.current) return;
 
     // Smoothly scroll back to the beginning of the page
     window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
@@ -1271,31 +1347,9 @@ export default function App() {
     rotationSeedRef.current += 1;
     setRotationSeed(rotationSeedRef.current);
 
-    const totalSources = mode === 'world' ? WORLD_FEEDS.length : CRYPTO_FEEDS.length;
-    setRefreshToast({
-      message: `Syncing ${totalSources} ${mode === 'world' ? 'global regional' : 'crypto'} wires (Rotation #${rotationSeedRef.current})...`,
-      active: true,
-    });
-    try {
-      if (mode === 'world') {
-        window.dispatchEvent(new CustomEvent('refresh-market-data'));
-      } else {
-        fetchFearGreed();
-      }
-      await loadNews(true);
-      setRefreshToast({
-        message: `✓ Fresh mix synced across ${totalSources} ${mode === 'world' ? 'global' : 'crypto'} outlets`,
-        active: false,
-      });
-      if (refreshToastTimerRef.current) window.clearTimeout(refreshToastTimerRef.current);
-      refreshToastTimerRef.current = window.setTimeout(() => {
-        setRefreshToast(null);
-      }, 2500);
-    } catch {
-      setRefreshToast({ message: 'Sync failed. Re-trying...', active: false });
-      if (refreshToastTimerRef.current) window.clearTimeout(refreshToastTimerRef.current);
-      refreshToastTimerRef.current = window.setTimeout(() => setRefreshToast(null), 2500);
-    }
+    if (mode === 'world') window.dispatchEvent(new CustomEvent('refresh-market-data'));
+    else fetchFearGreed();
+    await loadNews(true);
   };
 
   // Native Notification triggers
@@ -1408,67 +1462,27 @@ export default function App() {
     notifToastTimerRef.current = window.setTimeout(() => setNotificationSuccessToast(null), 3000);
   };
 
-  // Monitor breaking articles for notifications (supports Feature 8: "Alert Only on My Desk Keywords")
+  // Establish a separate notification history per edition and watchlist.
   useEffect(() => {
-    if (!notificationsEnabled || articles.length === 0) return;
+    if (!notificationsEnabled || syncing || !received || !articles.length) return;
+    if (radarOnlyAlerts && !radarTerms.length) return;
     try {
-      if (radarOnlyAlerts) {
-        if (radarTerms.length === 0) return;
-        const freshRadarMatch = articles.find(
-          a =>
-            (!a.mode || a.mode === mode) &&
-            Date.now() - a.date.getTime() < 4 * 3600 * 1000 &&
-            matchesAnyRadarTerm(a, radarTerms)
-        );
-        if (!freshRadarMatch) return;
-
-        const storageKey = `hattys_last_notified_radar_${mode}`;
-        const lastRadarId = localStorage.getItem(storageKey);
-        if (!lastRadarId) {
-          localStorage.setItem(storageKey, freshRadarMatch.id);
-          return;
-        }
-        if (lastRadarId !== freshRadarMatch.id) {
-          localStorage.setItem(storageKey, freshRadarMatch.id);
-          const matchedTerm =
-            radarTerms.find(t => matchesSingleRadarTerm(freshRadarMatch, t)) || 'MY DESK';
-          triggerNativeNotification(
-            `📡 MY DESK [${matchedTerm.toUpperCase()}] • ${freshRadarMatch.src}`,
-            freshRadarMatch.title,
-            freshRadarMatch.link,
-            `radar-${freshRadarMatch.id}`
-          );
-        }
-        return;
-      }
-
-      const topStory = articles[0];
-      if (!topStory) return;
-      const lastNotified = localStorage.getItem('hattys_last_notified_story_id');
-      if (!lastNotified) {
-        localStorage.setItem('hattys_last_notified_story_id', topStory.id);
-        return;
-      }
-      if (lastNotified !== topStory.id && (Date.now() - topStory.date.getTime() < 4 * 3600 * 1000)) {
-        localStorage.setItem('hattys_last_notified_story_id', topStory.id);
-        triggerNativeNotification(
-          `🚨 BREAKING [${topStory.src}]: ${topStory.primaryCat.toUpperCase()}`,
-          topStory.title,
-          topStory.link,
-          `breaking-${topStory.id}`
-        );
-      }
+      const scope = radarOnlyAlerts ? JSON.stringify(radarTerms) : 'all';
+      const matches = articles.filter(a => a.mode === mode && !mutedSourcesSet.has(a.src.toLowerCase()) && (!radarOnlyAlerts || matchesAnyRadarTerm(a, radarTerms)));
+      const story = alertCandidate(matches, 'hattys_alerts_v2_' + mode + '_' + scope);
+      if (!story) return;
+      const key='hattys_last_news_'+mode;
+      const now=new Date();
+      if(!canNotify(settings.prefs,now,Number(localStorage.getItem(key)))) return;
+      localStorage.setItem(key,String(now.getTime()));
+      const label = radarOnlyAlerts ? 'MY DESK' : 'BREAKING';
+      triggerNativeNotification(label + ' · ' + story.src, story.title, story.link, 'news-' + story.id);
     } catch {}
-  }, [articles, notificationsEnabled, radarOnlyAlerts, radarTerms, mode, triggerNativeNotification]);
+  }, [articles, notificationsEnabled, radarOnlyAlerts, radarTerms, mode, triggerNativeNotification, syncing, received, settings.prefs, mutedSourcesSet]);
 
-  // Periodic background check for alerts (uses 3-min RSS cache to keep Netlify function usage light)
-  useEffect(() => {
-    if (!notificationsEnabled) return;
-    const interval = setInterval(() => {
-      loadNews(false);
-    }, 90000);
-    return () => clearInterval(interval);
-  }, [notificationsEnabled, loadNews]);
+  useEffect(() => scheduleNewsRefresh(() => {
+    if (!syncBusy.current) void loadNews(false);
+  }), [loadNews]);
 
   // Mode Switch & Refresh Effect
   useEffect(() => {
@@ -1503,11 +1517,20 @@ export default function App() {
   }, [isDark, mode]);
 
   // Mode Switch Handler
-  const handleModeSwitch = (newMode: AppMode) => {
+  const handleModeSwitch = (newMode: AppMode,nextTech=false) => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     if (document.documentElement) document.documentElement.scrollTop = 0;
     if (document.body) document.body.scrollTop = 0;
 
+    if(newMode!==mode||tech!==nextTech)setHub('')
+    if(newMode===mode&&tech!==nextTech){
+      const url=new URL(window.location.href)
+      url.search='?mode=world'+(nextTech?'&edition=tech':'')
+      window.history.replaceState({},'',url)
+      setTech(nextTech);setActiveRegion('all');setFilter('all');setQuery('');setDisplayLimit(24);setMissingStory(null)
+      pendingDeepLinkRef.current=null
+      return
+    }
     if (newMode === mode) {
       handleManualRefresh();
       return;
@@ -1515,10 +1538,25 @@ export default function App() {
 
     // Instantly load cached articles for the target mode, preventing cross-mode bleed
     const restored = loadCachedArticlesForMode(newMode);
+    setMissingStory(null);
+    ++fetchSeqRef.current;
+    pendingDeepLinkRef.current = null;
+    try {
+      const url = new URL(window.location.href);
+      for (const key of ['story', 'q', 'topic', 'source', 'page','desk','lesson','coin']) url.searchParams.delete(key);
+      url.searchParams.set('mode', newMode);
+      if(nextTech)url.searchParams.set('edition','tech');else url.searchParams.delete('edition');
+      window.history.replaceState({}, '', url);
+      localStorage.setItem('hattys_mode', newMode);
+    } catch {}
+    setReceived(null);
+    setLastSync(lastFeedTime(newMode));
+    setSyncing(true);
+    setStoryPage(false);
     setReaderArticle(null);
     setArticles(restored);
     setLoading(restored.length === 0);
-    setMode(newMode);
+    setTech(nextTech);setMode(newMode);
     setFilter('all');
     setActiveRegion('all');
     setQuery('');
@@ -1557,7 +1595,7 @@ export default function App() {
   }, [mode, dashboardSettings, filter]);
 
   // Strict topic-isolated articles for current mode + Strict Crypto Gate + Publisher Mute Filter + Diversity Interleaving
-  const currentModeArticles = useMemo(() => {
+  const editionBase = useMemo(() => {
     const modeScoped = articles.filter(a => {
       if (a.mode && a.mode !== mode) return false;
       if (mutedSourcesSet.has(a.src.toLowerCase())) return false;
@@ -1567,7 +1605,17 @@ export default function App() {
     return interleaveArticlesByDiversity(modeScoped, dashboardSettings.pinnedSources || [], rotationSeed);
   }, [articles, mode, mutedSourcesSet, dashboardSettings.pinnedSources, rotationSeed]);
 
+  const currentModeArticles=useMemo(()=>tech?editionBase.filter(isTech):editionBase,[tech,editionBase]);
   // Multi-Source Story Clustering Map (scoped strictly to current mode)
+  const [archiveReady,setArchiveReady]=useState(true);
+  const historyPool=useMemo(()=>mergeArchive(mode,editionBase,readArchive(mode)),[mode,editionBase]);
+  const editionHistory=useMemo(()=>historyPool.filter(a=>(!tech||isTech(a))&&!mutedSourcesSet.has(a.src.toLowerCase())),[historyPool,mutedSourcesSet,tech]);
+  useEffect(()=>{
+    if(!historyPool.length || syncing) return;
+    const timer=setTimeout(()=>setArchiveReady(storeArchive(mode,historyPool)),500);
+    return ()=>clearTimeout(timer);
+  },[historyPool,mode,syncing]);
+  const watch = useStoryWatch(mode,currentModeArticles);
   const articleClusters = useMemo(() => computeArticleClusters(currentModeArticles), [currentModeArticles]);
 
   // Feature 1: Live "Trending Right Now" Spiking Topics (shown in the top Trending dropdown menu)
@@ -1675,29 +1723,32 @@ export default function App() {
   // Feature 2A: Resolve Incoming Shareable Deep-Link (?mode=...&story=...&q=...) into Terminal Reader Drawer
   useEffect(() => {
     const pending = pendingDeepLinkRef.current;
-    if (!pending || currentModeArticles.length === 0) return;
-
-    const targetId = pending.story.trim();
-    const targetQ = pending.q.trim().toLowerCase();
-    let matched = targetId
-      ? currentModeArticles.find(a => a.id === targetId)
-      : undefined;
-
-    if (!matched && targetQ) {
-      matched = currentModeArticles.find(a =>
-        a.title.toLowerCase().includes(targetQ.slice(0, 28))
-      );
+    if (!pending) return;
+    const source = publisherLink(new URLSearchParams(window.location.search).get('source'));
+    const pool = [...currentModeArticles, ...modeSavedArticles, ...modeReadHistory, ...watch.archive, ...editionHistory];
+    const matched = source ? pool.find(a => publisherLink(a.link) === source)
+      : pool.find(a => pending.story ? a.id === pending.story :
+        a.title.toLowerCase() === pending.q.trim().toLowerCase());
+    if (!matched) {
+      if (!syncing) setMissingStory(source);
+      return;
     }
+    pendingDeepLinkRef.current = null;
+    setMissingStory(null);
+    setReaderArticle(matched);
+  }, [currentModeArticles, modeSavedArticles, modeReadHistory, watch.archive, editionHistory, mode, syncing]);
 
-    if (matched) {
-      pendingDeepLinkRef.current = null;
-      setReaderArticle(matched);
-      try {
-        const cleanUrl = `${window.location.origin}${window.location.pathname}`;
-        window.history.replaceState({}, '', cleanUrl);
-      } catch {}
-    }
-  }, [currentModeArticles]);
+  // Make the address bar shareable even when navigating between reports.
+  useEffect(() => {
+    updatePageMeta(mode,readerArticle,tech,hub);
+    if (!readerArticle) return;
+    const url=shareStory(window.location.href,mode,readerArticle.id,readerArticle.title,readerArticle.link)+(storyPage?'&page=story':'');
+    window.history.replaceState({}, '', url);
+    return () => {
+      updatePageMeta(mode,null);
+      if(window.location.href===url) window.history.replaceState({}, '', hubPath(window.location.origin+window.location.pathname+'?mode='+mode+(tech?'&edition=tech':''),hub));
+    };
+  },[readerArticle,mode,storyPage,tech,hub]);
 
   // Feature 5: Nearest Macro Catalyst (live 1s tick isolated in CatalystCountdownPill)
   const nearestCatalyst = useMemo(() => {
@@ -1913,7 +1964,7 @@ export default function App() {
   // progressive batch arrives (>= 5 stories), preventing a grid-to-hero layout jump.
   const showFrontPageHero =
     !(loading && articles.length === 0) &&
-    viewMode === 'grid' &&
+    viewMode === 'front' &&
     filter === 'all' &&
     activeRegion === 'all' &&
     !query &&
@@ -1955,30 +2006,33 @@ export default function App() {
   }, []);
 
   // Feature 2A: Copy Shareable Hatty's News Deep-Link (brings friends directly to Hatty's News with the story drawer open!)
-  const handleCopyLink = useCallback((id: string, fallbackLink: string) => {
+  const handleCopyLink = useCallback(async (id: string, fallbackLink: string) => {
     let shareUrl = fallbackLink;
     if (typeof window !== 'undefined') {
       const targetArt =
+        watch.archive.find(a=>a.id===id && a.link===fallbackLink) ||
         articlesRef.current.find(a => a.id === id) ||
         savedArticles.find(a => a.id === id) ||
         readHistory.find(a => a.id === id);
       const artMode = targetArt?.mode || mode;
-      const titleParam = targetArt ? `&q=${encodeURIComponent(targetArt.title.slice(0, 42))}` : '';
-      shareUrl = `${window.location.origin}${window.location.pathname}?mode=${artMode}&story=${encodeURIComponent(id)}${titleParam}`;
+      shareUrl = shareStory(window.location.href, artMode, id, targetArt?.title || '', targetArt?.link || fallbackLink)+'&page=story';
     }
-
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(shareUrl).catch(() => {});
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
       } else {
         const el = document.createElement('textarea');
         el.value = shareUrl;
         document.body.appendChild(el);
-        el.select();
-        document.execCommand('copy');
-        document.body.removeChild(el);
+        try {
+          el.select();
+          if (!document.execCommand('copy')) throw new Error('Copy unavailable');
+        } finally { el.remove(); }
       }
-    } catch {}
+    } catch {
+      window.prompt('Copy this story link', shareUrl);
+      return;
+    }
     setCopiedId(id);
     setRefreshToast({
       message: "🔗 Copied Hatty's News story link — ready to share with friends!",
@@ -1988,7 +2042,7 @@ export default function App() {
     refreshToastTimerRef.current = window.setTimeout(() => setRefreshToast(null), 2500);
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     copyTimerRef.current = window.setTimeout(() => setCopiedId(null), 2000);
-  }, [mode, savedArticles, readHistory]);
+  }, [mode, savedArticles, readHistory, watch.archive]);
 
   // Open Perspective Comparator / Story Timeline Modal
   const handleOpenPerspective = useCallback(
@@ -2004,9 +2058,9 @@ export default function App() {
   // Automatically record any opened dispatch in Recently Read History
   useEffect(() => {
     if (readerArticle) {
-      markArticleAsRead(readerArticle);
+      markArticleAsRead(readerArticle);credit(readerArticle);
     }
-  }, [readerArticle, markArticleAsRead]);
+  }, [readerArticle, markArticleAsRead, credit]);
 
   const readerRelated = useMemo(
     () => (readerArticle ? (effectiveClusters.get(readerArticle.id) || articleClusters.get(readerArticle.id) || []) : []),
@@ -2019,6 +2073,7 @@ export default function App() {
   );
 
   const handleCloseReader = useCallback(() => {
+    setStoryPage(false);
     setReaderArticle(null);
   }, []);
 
@@ -2244,7 +2299,7 @@ export default function App() {
       catchUpDigest={catchUpDigest}
       newArticlesCount={newArticlesCount}
       callAssetQuote={marketQuotes[mode === 'world' ? 'SPY' : 'BTC']}
-      isCallAssetLive={liveSyncedSymbols.has(mode === 'world' ? 'SPY' : 'BTC')}
+      isCallAssetLive={Date.now() - quoteTimes.current[mode === 'world' ? 'SPY' : 'BTC'] < 180000}
       onSubmitDailyCall={handleSubmitDailyCall}
       onToggleCatchUp={() => {
         setCatchUpDismissed(false);
@@ -2260,6 +2315,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen text-[var(--ink)]">
+      <a className="skip-news" href="#main-feed">Skip to headlines</a>
       {/* Sentiment & Threat Modals (Lazy-Loaded On Demand) */}
       <Suspense fallback={null}>
         {showFearGreed && (
@@ -2288,7 +2344,7 @@ export default function App() {
         )}
 
         {showNotificationModal && (
-          <NotificationModal
+          <NotificationModal schedule={<AlertSchedule {...settings}/>}
             isOpen={showNotificationModal}
             onClose={() => setShowNotificationModal(false)}
             isEnabled={notificationsEnabled}
@@ -2362,10 +2418,14 @@ export default function App() {
         {/* In-App Slide-Over Terminal Reader Drawer (own Suspense boundary) */}
         <Suspense fallback={null}>
           {(hasOpenedReader || Boolean(readerArticle)) && (
-            <ArticleReaderDrawer
+            <ArticleReaderDrawer storyPage={storyPage}
               article={readerArticle}
+              isFollowing={watch.threads.some(f=>f.root.link===readerArticle?.link)}
+              onFollow={watch.toggle}
+              followLimit={watch.atLimit}
+              followTemporary={watch.temporary}
               relatedArticles={readerRelated}
-              allModeArticles={currentModeArticles}
+              allModeArticles={editionHistory}
               mode={mode}
               isDark={isDark}
               isSaved={readerArticle ? savedIds.has(readerArticle.id) : false}
@@ -2399,7 +2459,7 @@ export default function App() {
               onClose={() => setPerspectiveModalOpen(false)}
               primaryArticle={perspectivePrimary}
               relatedArticles={perspectiveRelated}
-              allModeArticles={currentModeArticles}
+              allModeArticles={editionHistory}
               initialTab={perspectiveInitialTab}
               onSelectArticle={handleOpenReader}
               mode={mode}
@@ -2425,7 +2485,7 @@ export default function App() {
           onSetQuery={setQuery}
           onSetFilter={handleSetFilter}
           onResetRegion={() => setActiveRegion('all')}
-          onModeSwitch={handleModeSwitch}
+          tech={tech} onModeSwitch={handleModeSwitch}
           onToggleDark={() => setIsDark(!isDark)}
           onManualRefresh={handleManualRefresh}
           onInstallClick={() => setShowInstallModal(true)}
@@ -2442,7 +2502,7 @@ export default function App() {
         />
 
         {/* Dedicated Top Ticker Strip (Stays Stuck with Header on Scroll — Clickable Pills Filter Feed!) */}
-        <div id="top-sub-bar" className="relative z-10 py-1 px-3 sm:px-4 bg-[var(--bg2)] border-b border-[var(--border)]">
+        <div hidden={!showMarkets} id="top-sub-bar" className="relative z-10 py-1 px-3 sm:px-4 bg-[var(--bg2)] border-b border-[var(--border)]">
           <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
             <div className="flex-1 min-w-0 overflow-hidden">
               <div className={mode === 'crypto' ? 'block' : 'hidden'}>
@@ -2478,8 +2538,66 @@ export default function App() {
       </div>
 
       {/* Main Stream Area */}
-      <main id="main-feed" className="max-w-[1440px] mx-auto my-4 sm:my-6 px-3 sm:px-4">
+      <main tabIndex={-1} inert={storyPage && !!readerArticle} id="main-feed" className="max-w-[1440px] mx-auto my-4 sm:my-6 px-3 sm:px-4">
+        <AlertBanner alerts={alerts}/>
+        {missingStory !== null && (
+          <div className="mb-3 flex flex-wrap gap-3 items-center p-3 rounded-xl border border-[var(--border)] text-sm" role="status">
+            <div className="shared-context">
+              <small>Shared headline · outside the current feed</small>
+              <h2>{initialUrlParams.q.slice(0,300) || 'This story has left the news feed'}</h2>
+              <p>The headline comes from the shared link. Check the original publication for the full report.</p>
+            </div>
+            {missingStory && <a className="underline" href={missingStory} target="_blank" rel="noopener noreferrer">Open {new URL(missingStory).hostname}</a>}
+            <button type="button" className="underline" onClick={() => {
+              pendingDeepLinkRef.current = null;
+              setMissingStory(null);
+              window.history.replaceState({}, '', window.location.pathname + '?mode=' + mode);
+            }}>Dismiss</button>
+          </div>
+        )}
+        <ReaderGoals goals={goals} temporary={temporary} saved={modeSavedArticles.length} installed={isInstalled}
+          install={()=>setShowInstallModal(true)} openSaved={()=>{setQuery('');handleSetFilter('saved')}}/>
+        <div className="edition-head">
+          <div>
+            <div className="edition-date">{new Date().toLocaleDateString('en-US', {weekday:'long', month:'long', day:'numeric', year:'numeric'})}</div>
+            <h2>{query ? 'Search results' : filter === 'saved' ? 'Saved stories' : filter === 'history' ? 'Reading history' : filter === 'radar' ? 'My Desk' : tech?'AI & Technology':mode === 'world' ? 'World news' : 'Crypto news'}</h2>
+          </div>
+          <div className="edition-health">
+            {mode==='crypto'&&<button type="button" className="press-tools" aria-expanded={portfolio} aria-controls="my-portfolio" onClick={()=>setPortfolio(!portfolio)}>Portfolio</button>}
+            <StoryWatch watch={watch} articles={currentModeArticles} onRead={handleOpenReader} onCompare={handleOpenPerspective}/>
+            <button className="press-tools" type="button" aria-controls="press-controls" aria-expanded={showTools}
+              onClick={()=>setShowTools(!showTools)}>Topics &amp; layout <span aria-hidden="true">{showTools?'-':'+'}</span></button>
+          </div>
+        </div>
+        {mode==='crypto'&&<div id="my-portfolio">{portfolio&&<Suspense fallback={<p>Loading portfolio…</p>}><Portfolio/></Suspense>}</div>}
+        <div id="press-controls" hidden={!showTools}>
+          <div className="edition-actions">
+            <button className="edition-toggle" type="button" aria-pressed={showMarkets} aria-controls="top-sub-bar" onClick={() => {
+              setShowMarkets(!showMarkets);
+              try { localStorage.setItem('hattys_hide_ticker', showMarkets ? '1' : '0'); } catch {}
+            }}>{showMarkets ? 'Hide ticker' : 'Show ticker'}</button>
+            <div className="edition-views" role="group" aria-label="Reading layout">
+              {(['front', 'grid', 'wire'] as const).map(layout => (
+                <button type="button" key={layout} aria-pressed={layout === viewMode} onClick={() => {
+                  chooseLayout(layout);
+                  if (layout === 'front') {
+                    setQuery(''); setFilter('all'); setActiveRegion('all'); setDisplayLimit(24);
+                  }
+                }}>{layout === 'front' ? 'Front page' : layout === 'grid' ? 'Grid' : 'Wire'}</button>
+              ))}
+            </div>
+          </div>
+        <div className="edition-health feed-summary">
+          <span className={syncing || received !== feedTotal ? 'text-amber-500' : 'text-emerald-500'} aria-hidden="true">●</span>
+          <span role="status">{syncing ? 'Checking ' + feedTotal + ' news feeds…' : feedStatus(received ?? 0, feedTotal, articles.length > 0, lastSync)}</span>
+          {!syncing && received !== feedTotal && (
+            <button type="button" className="underline px-2 py-1" onClick={handleManualRefresh}>Retry</button>
+          )}
+          <button type="button" aria-expanded={showDetails} aria-controls="feed-details" onClick={() => setShowDetails(!showDetails)}>{showDetails ? 'Less detail' : filtered.length + ' stories · Details'}</button>
+        </div>
+
         {/* Navigation Category Filters + World Regional Desk & Trending Dropdown Strip */}
+        <RailOrder {...settings}/>
         <FilterTabs
           categories={activeCategories}
           categoryCounts={categoryCounts}
@@ -2500,16 +2618,34 @@ export default function App() {
           groupDuplicates={groupDuplicates}
           hiddenDuplicateCount={hiddenDuplicateCount}
           mode={mode}
-          viewMode={viewMode}
           onSetFilter={handleSetFilter}
           onSetRegion={setActiveRegion}
           onSelectTrendingTopic={handleTickerSelectSymbol}
           onToggleBrief={showFrontPageHero ? () => setShowFullBrief(prev => !prev) : toggleBrief}
-          onToggleViewMode={toggleViewMode}
           onToggleSignalOnly={toggleSignalOnly}
           onToggleGroupDuplicates={toggleGroupDuplicates}
           onPlaySavedQueue={handlePlaySavedQueue}
         />
+
+        </div>
+        {refreshToast && <div role="status" className="edition-notice">{refreshToast.message}</div>}
+        {!showTools && !syncing && received===0 && <div className="edition-notice" role="status">Feeds unavailable. <button onClick={handleManualRefresh}>Retry</button></div>}
+        <div id="hub-start" style={{scrollMarginTop:'180px'}}/>
+        {hub&&<Suspense fallback={<p role="status">Loading panel…</p>}>
+          <EditionHub view={hub} navigate={navigateHub} articles={currentModeArticles} alerts={alerts} pass={()=>credit('lesson')}
+            pinned={dashboardSettings.pinnedSources||[]} pin={handleTogglePinSource} onRead={handleOpenReader}/>
+        </Suspense>}
+        {!showFrontPageHero&&!hub&&<div className="desk-tools hub-links">
+          {mode==='crypto'&&<button onClick={()=>navigateHub('markets')}>Watchlist</button>}
+          <button onClick={()=>navigateHub('sources')}>Sources</button><button onClick={()=>navigateHub('learn')}>Learn With Hatty</button>
+        </div>}
+        {showFrontPageHero && !hub && (
+          <DailyDesk navigate={navigateHub} sentiment={fearGreed} openSentiment={()=>setShowFearGreed(true)} alerts={alerts} key={tech?'tech':mode} mode={mode} history={editionHistory} persistent={archiveReady} calendar={()=>setShowCatalysts(true)}
+            progress={{follows:watch.threads,streak:dailyStreak,calls:dailyCallStats,quotes:marketQuotes,timestamps:quoteTimes.current}} articles={currentModeArticles} clusters={articleClusters}
+            terms={radarTerms} since={lastVisitTime} add={handleAddRadarTerm} remove={handleRemoveRadarTerm}
+            onRead={handleOpenReader} onCompare={handleOpenPerspective} caughtUp={handleMarkCaughtUp}
+            allNew={()=>{setFilter('new');setDisplayLimit(24)}}/>
+        )}
 
         {/* Feature 4: Saved Queue vs. Recently Read History Sub-Bar */}
         <AnimatePresence initial={false}>
@@ -2566,7 +2702,7 @@ export default function App() {
 
         {/* Feature 1 (Decluttered Fold): Only show standalone Catch Me Up banner when Brief is collapsed OR when Catch-Up filter is active */}
         <AnimatePresence initial={false}>
-          {(!showBrief || filter === 'catchup') &&
+          {!showFrontPageHero && (!showBrief || filter === 'catchup') &&
             !catchUpDismissed &&
             catchUpDigest.newCount > 0 &&
             filter !== 'saved' &&
@@ -2782,9 +2918,9 @@ export default function App() {
         </AnimatePresence>
 
         {/* 60-Second Morning Brief & 24h Market Call (always opens directly under toolbar when toggled) */}
-        {(!showFrontPageHero || showFullBrief) && (
+        {(showFrontPageHero ? showFullBrief : showBrief) && (
           <div id="full-brief" className="scroll-mt-24">
-            {morningBriefPanel}
+            <Suspense fallback={<p role="status">Loading the full briefing...</p>}>{morningBriefPanel}</Suspense>
           </div>
         )}
 
@@ -2800,7 +2936,7 @@ export default function App() {
             !query;
 
           return (
-            <div className="flex items-center justify-between text-xs font-mono text-[var(--ink-muted)] mb-3 px-1 flex-wrap gap-2">
+            <div id="feed-details" hidden={!showDetails} className="flex items-center justify-between text-xs font-mono text-[var(--ink-muted)] mb-3 px-1 flex-wrap gap-2">
               <div className="tap-surface flex items-center gap-2.5 flex-wrap">
                 <span>
                   <strong className="text-[var(--ink)]">{filtered.length}</strong>{' '}
@@ -2929,16 +3065,7 @@ export default function App() {
               </button>
             )}
 
-            {refreshToast && (
-              <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono border ${
-                refreshToast.active 
-                  ? 'bg-amber-500/10 text-amber-500 border-amber-500/30 animate-pulse' 
-                  : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-              }`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${refreshToast.active ? 'bg-amber-500 animate-ping' : 'bg-emerald-400'}`} />
-                {refreshToast.message}
-              </span>
-            )}
+
             {filter !== 'all' && (
               <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold border ${
                 mode === 'world' ? 'bg-blue-500/10 text-blue-400 border-blue-500/30' : 'bg-red-500/10 text-red-500 border-red-500/20'
@@ -3060,7 +3187,13 @@ export default function App() {
             <>
               {showFrontPageHero && (
                 <>
-                  <FrontPageHero
+                  <FrontPageHero order={settings.prefs.order}
+                    readerPoll={<ReaderPoll key={mode} article={visibleArticles[0]} mode={mode}
+                      vote={pulseVotes[visibleArticles[0].id] || null} votes={livePulseCounts[visibleArticles[0].id]}
+                      onVote={handleVotePulse} stats={dailyCallStats} crowd={dailyCallCrowd}
+                      price={marketQuotes[mode==='world'?'SPY':'BTC']?.formatted}
+                      fresh={liveSyncedSymbols.has(mode==='world'?'SPY':'BTC') && Date.now()-quoteTimes.current[mode==='world'?'SPY':'BTC']<180000}
+                      predict={handleSubmitDailyCall}/>}
                     leadArticle={visibleArticles[0]}
                     latestArticles={visibleArticles.slice(
                       FRONT_PAGE_LATEST_OFFSET,
@@ -3131,7 +3264,7 @@ export default function App() {
                           ? radarTerms.length === 0
                             ? 'MY DESK IS EMPTY'
                             : 'NO MY DESK MATCHES'
-                          : 'NO MATCHING DISPATCHES'}
+                          : received === 0 && !articles.length ? 'NEWS FEEDS UNAVAILABLE' : 'NO MATCHING DISPATCHES'}
                   </h2>
                   <p className="text-[var(--ink-muted)] max-w-md mx-auto my-3 text-sm">
                     {filter === 'saved'
@@ -3144,7 +3277,7 @@ export default function App() {
                           : 'No recently read stories match your current search or filters.'
                         : filter === 'radar' && radarTerms.length === 0
                           ? 'Add coins, stocks, or keywords in the My Desk bar above (or click Quick Pin) to build your custom news stream.'
-                          : 'No reports match your current category, Signal Only filter, or search criteria. Try resetting or widening your filter.'}
+                          : received === 0 && !articles.length ? 'Check your connection or retry above. We’ll also try again automatically.' : 'No reports match your current category, Signal Only filter, or search criteria. Try resetting or widening your filter.'}
                   </p>
                   <div className="flex gap-3 justify-center mt-5 flex-wrap">
                     {signalOnly && (
@@ -3237,7 +3370,7 @@ export default function App() {
                           const isNew = a.date.getTime() > lastVisitTime;
                           const isSaved = savedIds.has(a.id);
                           const relatedSources = effectiveClusters.get(a.id) || EMPTY_RELATED;
-                          const isHero = !showFrontPageHero && idx === 0 && filter === 'all' && !query;
+                          const isHero = viewMode === 'front' && !showFrontPageHero && idx === 0 && filter === 'all' && !query;
 
                           return (
                             <React.Fragment key={a.id || idx}>
@@ -3304,6 +3437,7 @@ export default function App() {
             </>
           );
         })()}
+        <SiteInfo/>
       </main>
 
       {/* Persistent Morning Commute Audio Mini-Player */}
@@ -3365,6 +3499,7 @@ export default function App() {
           menuOrigin={toolsMenuOrigin}
           onSelectFeed={() => {
             setShowToolsMenu(false);
+            if(hub)navigateHub('');
             setFilter('all');
             setActiveRegion('all');
             setQuery('');

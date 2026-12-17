@@ -4,8 +4,6 @@ import {
   Zap,
   ChevronUp,
   ChevronDown,
-  LayoutGrid,
-  List,
   Star,
   Crosshair,
   Play,
@@ -17,7 +15,7 @@ import {
   Flame,
   Pin,
 } from 'lucide-react';
-import { CategoryConfig, AppMode, Article, ViewLayoutMode, WorldRegionId, TrendingTopic } from '../../types';
+import { CategoryConfig, AppMode, Article, WorldRegionId, TrendingTopic } from '../../types';
 import { WORLD_REGIONS } from '../../config/feeds';
 
 export interface PinnedFilterShortcut {
@@ -71,12 +69,10 @@ interface FilterTabsProps {
   groupDuplicates?: boolean;
   hiddenDuplicateCount?: number;
   mode: AppMode;
-  viewMode: ViewLayoutMode;
   onSetFilter: (filterId: string) => void;
   onSetRegion?: (regionId: WorldRegionId) => void;
   onSelectTrendingTopic?: (term: string) => void;
   onToggleBrief: () => void;
-  onToggleViewMode: () => void;
   onToggleSignalOnly: () => void;
   onToggleGroupDuplicates?: () => void;
   onPlaySavedQueue?: () => void;
@@ -116,12 +112,10 @@ export function FilterTabs({
   groupDuplicates = true,
   hiddenDuplicateCount = 0,
   mode,
-  viewMode,
   onSetFilter,
   onSetRegion,
   onSelectTrendingTopic,
   onToggleBrief,
-  onToggleViewMode,
   onToggleSignalOnly,
   onToggleGroupDuplicates,
   onPlaySavedQueue,
@@ -238,7 +232,7 @@ export function FilterTabs({
   return (
     <div
       ref={containerRef}
-      className={`mb-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-1 md:gap-2 relative ${openMenu ? 'z-[80]' : 'z-40'}`}
+      className={`edition-filters mb-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-1 md:gap-2 relative ${openMenu ? 'z-[80]' : 'z-40'}`}
     >
       {/* Left Cluster: Sleek Topic Dropdown + (World Mode) Region Desk Dropdown + Quick Watchlist/Saved Pills */}
       <div
@@ -931,35 +925,6 @@ export function FilterTabs({
           </ChipButton>
         </div>
 
-        {/* Compact Cards vs Wire Switcher */}
-        <div className="inline-flex shrink-0 items-center rounded-lg border border-[var(--border)] bg-black/10 p-0 dark:bg-white/5 sm:p-0.5">
-          <button
-            type="button"
-            onClick={() => viewMode !== 'grid' && onToggleViewMode()}
-            className={`px-2 py-1 min-h-10 min-w-10 rounded text-[9.5px] font-mono font-bold sm:text-[10px] flex items-center justify-center gap-1 transition-all cursor-pointer ${
-              viewMode === 'grid'
-                ? 'bg-[var(--accent)] text-white shadow-sm'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-            }`}
-            title="Switch to Card Grid View"
-          >
-            <LayoutGrid className="w-3 h-3" />
-            <span>CARDS</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => viewMode !== 'wire' && onToggleViewMode()}
-            className={`px-2 py-1 min-h-10 min-w-10 rounded text-[9.5px] font-mono font-bold sm:text-[10px] flex items-center justify-center gap-1 transition-all cursor-pointer ${
-              viewMode === 'wire'
-                ? 'bg-[var(--accent)] text-white shadow-sm'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-            }`}
-            title="Switch to High-Density Terminal Wire Stream"
-          >
-            <List className="w-3 h-3" />
-            <span>WIRE</span>
-          </button>
-        </div>
       </div>
     </div>
   );

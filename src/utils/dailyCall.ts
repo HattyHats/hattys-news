@@ -61,28 +61,25 @@ function saveDailyCalls(calls: DailyCallRecord[]): DailyCallRecord[] {
   return trimmed;
 }
 
-/**
- * Resolves any overdue ('pending') calls from a previous calendar day (or >20h old)
- * once real live market quotes have arrived for that asset.
- */
+// Score on the first changed quote observed at least 24 hours after entry.
 export function resolveDueDailyCalls(
   calls: DailyCallRecord[],
   quotes: Record<string, { price: number; change24h: number; formatted: string }>,
-  liveSymbols: Set<string>
+  liveSymbols: Set<string>,
+  observed: Record<string, number>
 ): { calls: DailyCallRecord[]; changed: boolean } {
-  const today = getLocalDateStr();
   const now = Date.now();
   let changed = false;
 
   const updated = calls.map(call => {
     if (call.status !== 'pending') return call;
 
-    const isDue = call.dateStr < today || now - call.createdAt >= 20 * 3600 * 1000;
+    const isDue = observed[call.assetSymbol] - call.createdAt >= 24 * 3600 * 1000;
     if (!isDue) return call;
     if (!liveSymbols.has(call.assetSymbol)) return call;
 
     const livePrice = quotes[call.assetSymbol]?.price;
-    if (!livePrice || livePrice <= 0 || livePrice === call.entryPrice) {
+    if (!Number.isFinite(livePrice) || livePrice <= 0 || livePrice === call.entryPrice) {
       return call;
     }
 

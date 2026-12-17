@@ -1,3 +1,4 @@
+import {relatedReport} from './followStories';
 import { Article } from '../types';
 import { extractHeadlineKeywords } from './textCleaner';
 
@@ -28,7 +29,7 @@ function formatDeltaMs(ms: number): string {
 
 function formatUtcClock(date: Date): string {
   try {
-    return date.toISOString().slice(11, 16) + ' UTC';
+    return date.toISOString().slice(0,16).replace('T',' ') + ' UTC';
   } catch {
     return 'UTC';
   }
@@ -54,6 +55,15 @@ export function buildStoryTimeline(
       seenLinks.add(rel.link);
       candidates.push(rel);
     }
+  }
+
+  // Reserve one match per earlier day before filling in same-day updates.
+  const days=new Set(candidates.map(a=>a.date.toDateString()));
+  for(const a of allModeArticles){
+    if(candidates.length>=16)break;
+    const day=a.date.toDateString();
+    if(days.has(day)||seenIds.has(a.id)||seenLinks.has(a.link)||!relatedReport(currentArticle,a))continue;
+    days.add(day);seenIds.add(a.id);seenLinks.add(a.link);candidates.push(a);
   }
 
   // If we have fewer than 5 timeline items, find broader narrative thread dispatches sharing >= 2 key tokens
@@ -101,7 +111,7 @@ export function buildStoryTimeline(
 
     let stageLabel = 'DEVELOPING UPDATE';
     if (isOrigin && chronological.length > 1) {
-      stageLabel = 'INITIAL WIRE BREAK';
+      stageLabel = 'EARLIEST MATCH';
     } else if (isLatest) {
       stageLabel = 'LATEST DISPATCH';
     } else if (chronological.length === 1) {

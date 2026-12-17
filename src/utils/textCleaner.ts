@@ -47,13 +47,13 @@ export function decodeHtmlEntities(input: string): string {
     });
 }
 
-export function safeParseDate(value: unknown, fallbackMs = Date.now()): Date {
+export function safeParseDate(value: unknown, fallbackMs = 0): Date {
   if (value instanceof Date) {
     return isNaN(value.getTime()) ? new Date(fallbackMs) : value;
   }
   if (typeof value === 'string' || typeof value === 'number') {
     const parsed = new Date(value);
-    if (!isNaN(parsed.getTime())) {
+    if (parsed.getTime() > 0 && parsed.getTime() <= Date.now() + 300000) {
       return parsed;
     }
   }

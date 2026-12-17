@@ -1,3 +1,4 @@
+import {shareStory} from '../../utils/feedHealth';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -54,12 +55,17 @@ function cacheExtractedStory(url: string, value: ExtractedCleanStory | null) {
 }
 
 interface ArticleReaderDrawerProps {
+  storyPage:boolean;
   article: Article | null;
   relatedArticles: Article[];
   allModeArticles?: Article[];
   mode: AppMode;
   isDark: boolean;
   isSaved: boolean;
+  isFollowing: boolean;
+  followLimit: boolean;
+  followTemporary: boolean;
+  onFollow: (article:Article)=>void;
   copiedId: string | null;
   marketQuotes: Record<string, { price: number; change24h: number; formatted: string }>;
   articleIndex: number;
@@ -85,8 +91,9 @@ export function ArticleReaderDrawer({
   relatedArticles,
   allModeArticles = [],
   mode,
+  storyPage,
   isDark,
-  isSaved,
+  isSaved, isFollowing, followLimit, followTemporary, onFollow,
   copiedId,
   marketQuotes,
   articleIndex,
@@ -290,7 +297,7 @@ export function ArticleReaderDrawer({
         const isWireShort = !extractedStory && extractStatus !== 'loading' && rawBody.length < 280;
 
         return (
-          <div key="reader-drawer-root" className="fixed inset-0 z-[100000] flex justify-end overflow-hidden overscroll-none select-none">
+          <div key="reader-drawer-root" data-story-page={storyPage||undefined} className="fixed inset-0 z-[100000] flex justify-end overflow-hidden overscroll-none select-none">
             {/* Backdrop */}
             <motion.div
               initial={{ opacity: 0 }}
@@ -301,8 +308,8 @@ export function ArticleReaderDrawer({
             />
 
             {/* Slide-Over Terminal Reader Panel */}
-            <motion.aside
-              initial={{ x: '100%' }}
+            <motion.article aria-label={article.title}
+              initial={{ x: storyPage?0:'100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ type: 'spring', stiffness: 340, damping: 34 }}
@@ -318,7 +325,7 @@ export function ArticleReaderDrawer({
                       : 'bg-red-500/10 text-red-500 border-red-500/30'
                   }`}>
                     <BookOpen className="w-3 h-3 shrink-0" />
-                    <span className="hidden xs:inline">TERMINAL READER</span>
+                    <span className="hidden xs:inline">{storyPage?'STORY':'READER'}</span>
                     {articleIndex >= 0 && totalCount > 0 && (
                       <span className="opacity-80">• #{articleIndex + 1}/{totalCount}</span>
                     )}
@@ -416,6 +423,7 @@ export function ArticleReaderDrawer({
                 ref={scrollBodyRef}
                 className="flex-1 overflow-y-auto overscroll-contain touch-scroll scrollbar-thin px-4 sm:px-7 py-5 space-y-5"
               >
+                {storyPage&&<header className="story-brand"><button onClick={onClose}>← Front page</button><strong>Hatty’s News</strong><span>{cardMode}</span></header>}
                 {/* Cover Image */}
                 <div className="relative rounded-2xl overflow-hidden h-48 sm:h-60 border border-[var(--border)] bg-[#0c0c10]">
                   <CardImage article={article} mode={cardMode} />
@@ -461,7 +469,7 @@ export function ArticleReaderDrawer({
                         <span className="truncate max-w-[160px]">{extractedStory.byline}</span>
                       </span>
                     )}
-                    <span className="flex items-center gap-1" title={article.date.toLocaleString()}>
+                    <span className="flex items-center gap-1" title={article.date.getTime() ? article.date.toLocaleString() : 'Publication time unavailable'}>
                       <Clock className="w-3.5 h-3.5 opacity-70" />
                       {formatTimeAgo(article.date)}
                     </span>
@@ -475,6 +483,25 @@ export function ArticleReaderDrawer({
                   {article.title}
                 </h1>
 
+                {storyPage&&timelineNodes.length>1&&<details className="story-context">
+                  <summary>How this story developed · {timelineNodes.length} reports</summary>
+                  {timelineNodes.map(n=><a key={n.article.link+n.article.id} aria-current={n.isCurrent?'page':undefined}
+                    href={shareStory(window.location.href,cardMode,n.article.id,n.article.title,n.article.link)+'&page=story'}>
+                    <small>{n.utcTimeStr} · {n.article.src}</small>{n.article.title}</a>)}
+                </details>}
+                <div className="thread-tools">
+                  {!storyPage&&<a className="watch-action" href={shareStory(window.location.href,cardMode,article.id,article.title,article.link)+'&page=story'}>Full story page ↗</a>}
+                  <button type="button" className="watch-action" aria-pressed={isFollowing}
+                    disabled={(!isFollowing && followLimit) || !article.link || article.link==='#'}
+                    onClick={()=>onFollow(article)}>
+                    {isFollowing?'✓ Following':followLimit?'Following limit reached (30)':'+ Follow story'}
+                  </button>
+                  {relatedArticles.length>0 && <>
+                    <button className="watch-action" onClick={()=>onOpenPerspective(article,relatedArticles,'compare')}>Compare coverage ({relatedArticles.length+1})</button>
+                    <button className="watch-action" onClick={()=>onOpenPerspective(article,relatedArticles,'timeline')}>Timeline</button>
+                  </>}
+                  {isFollowing && <small>{followTemporary?'Only saved for this session.':'Find updates under Following on your front page.'}</small>}
+                </div>
                 {/* Feature 2: 10-Second Key Takeaways Executive Summary Box */}
                 {takeaways.length > 0 && (
                   <div
@@ -779,7 +806,7 @@ export function ArticleReaderDrawer({
                   <span className="hidden xs:inline">SHARE CARD</span>
                 </button>
               </div>
-            </motion.aside>
+            </motion.article>
           </div>
         );
       })()}

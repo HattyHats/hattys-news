@@ -144,9 +144,18 @@ export const AffizyAdUnit = memo(function AffizyAdUnit({
       subtree: true,
     });
 
-    scheduleAffizyScan();
+    // Wait until this placement approaches the viewport before requesting a rescan.
+    const proximity = typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(entries=>{
+      if(entries.some(e=>e.isIntersecting)){
+        proximity?.disconnect();
+        if(!adDiv.children.length) scheduleAffizyScan();
+      }
+    },{rootMargin:'700px 0px'});
+    if(proximity)proximity.observe(container);
+    else scheduleAffizyScan();
 
     return () => {
+      proximity?.disconnect();
       observer.disconnect();
       if (container) {
         container.innerHTML = '';
@@ -166,7 +175,7 @@ export const AffizyAdUnit = memo(function AffizyAdUnit({
     <div
       ref={outerRef}
       className={`w-full relative overflow-hidden ${adLoaded ? '' : `flex items-center justify-center ${idleMinHeightClass}`}`}
-      style={scaledHeight ? { height: `${scaledHeight}px` } : undefined}
+      style={scaledHeight ? { height: scaledHeight } : !adLoaded && availableWidth ? {minHeight:Math.round(defaultDims.h*Math.min(1,availableWidth/defaultDims.w))} : undefined}
     >
       <div
         ref={containerRef}
@@ -186,15 +195,7 @@ export const AffizyAdUnit = memo(function AffizyAdUnit({
   );
 
   const renderPendingBar = () => (
-    <div className="w-full py-2 px-2.5 sm:px-3 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-[11px] font-mono text-[var(--ink-muted)]">
-      <span className="flex items-center gap-2 min-w-0">
-        <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
-        <span className="truncate">AFFIZY NETWORK • ZONE {zoneId} ({bannerSize})</span>
-      </span>
-      <span className="text-[9px] sm:text-[10px] text-amber-500 font-bold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 shrink-0">
-        PENDING REVIEW
-      </span>
-    </div>
+    <div className="py-2 text-center text-xs text-[var(--ink-muted)]">Advertisement</div>
   );
 
   if (noCardWrapper) {

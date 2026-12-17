@@ -2,6 +2,16 @@ import { AssetDefinition, TickerToken, TapeQuote, CommodityItem } from '../types
 
 export const ASSET_DEFINITIONS: AssetDefinition[] = [
   // Top Cryptocurrencies
+  { id:'XLM',symbol:'XLM',name:'Stellar',type:'crypto',regex:/\b(XLM|Stellar)\b/i,color:'#0ea5b7',marketKey:'XLM' },
+  { id:'DOT',symbol:'DOT',name:'Polkadot',type:'crypto',regex:/(?:\$DOT\b|\bPolkadot\b|\bDOT\s+(?:token|price|crypto|coin)\b)/i,color:'#0ea5b7',marketKey:'DOT' },
+  { id:'ATOM',symbol:'ATOM',name:'Cosmos',type:'crypto',regex:/(?:\$ATOM\b|\bCosmos\b|\bATOM\s+(?:token|price|crypto|coin)\b)/i,color:'#0ea5b7',marketKey:'ATOM' },
+  { id:'ALGO',symbol:'ALGO',name:'Algorand',type:'crypto',regex:/(?:\$ALGO\b|\bAlgorand\b|\bALGO\s+(?:token|price|crypto|coin)\b)/i,color:'#0ea5b7',marketKey:'ALGO' },
+  { id:'HBAR',symbol:'HBAR',name:'Hedera Hashgraph',type:'crypto',regex:/\b(HBAR|Hedera Hashgraph)\b/i,color:'#0ea5b7',marketKey:'HBAR' },
+  { id:'AAVE',symbol:'AAVE',name:'Aave',type:'crypto',regex:/\b(AAVE|Aave)\b/i,color:'#0ea5b7',marketKey:'AAVE' },
+  { id:'UNI',symbol:'UNI',name:'Uniswap',type:'crypto',regex:/(?:\$UNI\b|\bUniswap\b|\bUNI\s+(?:token|price|crypto|coin)\b)/i,color:'#0ea5b7',marketKey:'UNI' },
+  { id:'ICP',symbol:'ICP',name:'Internet Computer',type:'crypto',regex:/\b(ICP|Internet Computer)\b/i,color:'#0ea5b7',marketKey:'ICP' },
+  { id:'LTC',symbol:'LTC',name:'Litecoin',type:'crypto',regex:/\b(LTC|Litecoin)\b/i,color:'#92aada',marketKey:'LTC' },
+  { id:'BCH',symbol:'BCH',name:'Bitcoin Cash',type:'crypto',regex:/\b(BCH|Bitcoin Cash)\b/i,color:'#1bb789',marketKey:'BCH' },
   { id: 'BTC', symbol: 'BTC', name: 'Bitcoin', type: 'crypto', regex: /\b(\$?BTC|Bitcoin|Satoshi)\b/i, color: '#f59e0b', marketKey: 'BTC' },
   { id: 'ETH', symbol: 'ETH', name: 'Ethereum', type: 'crypto', regex: /\b(\$?ETH|Ethereum|Ether)\b/i, color: '#6366f1', marketKey: 'ETH' },
   { id: 'SOL', symbol: 'SOL', name: 'Solana', type: 'crypto', regex: /\b(\$?SOL|Solana)\b/i, color: '#a855f7', marketKey: 'SOL' },

@@ -426,12 +426,12 @@ export function MorningBrief({
                     )}
 
                     <span className="text-[10px] text-[var(--ink-muted)] hidden md:inline">
-                      • Scores tomorrow
+                      • Scores on the first changed quote received after 24h
                     </span>
                   </div>
                 ) : (
                   <span className="text-[11px] text-[var(--ink-muted)] font-sans">
-                    Will <strong className="font-mono text-[var(--ink)]">{callDisplayName}</strong> close higher or lower tomorrow?
+                    Will <strong className="font-mono text-[var(--ink)]">{callDisplayName}</strong> be higher or lower in 24 hours?
                     {callAssetQuote ? ` (${callAssetQuote.formatted})` : ''}
                   </span>
                 )}

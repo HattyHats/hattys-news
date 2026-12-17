@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hatty’s News · Phase 1 testing</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0e14;color:#f5f5f7;font:16px/1.55 system-ui,sans-serif;--accent:#ff675f;--soft:#361d21}
+body.world{--accent:#7bb9ff;--soft:#132b4b}main{width:min(960px,92%);margin:32px auto 60px}
+header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{border-bottom:1px solid #333946;padding-bottom:20px}header strong{font-size:24px;letter-spacing:-1px}
+b,output{color:var(--accent)}small,label{font:600 12px/1.6 ui-monospace,monospace;color:#acb6c7;letter-spacing:1px;text-transform:uppercase}
+h1{font-size:clamp(28px,5vw,43px);letter-spacing:-1.5px;line-height:1.12;margin:32px 0 12px}h2{font-size:21px;letter-spacing:-.6px;margin:0}
+p{color:#abb6c8;margin:8px 0 18px}section{background:#141923;border:1px solid #2c3443;border-radius:18px;padding:clamp(16px,3vw,26px);margin-top:16px}
+button,select{font:inherit;font-size:14px;color:#f3f6fa;background:#1e2531;border:1px solid #3a4353;border-radius:9px;padding:10px 16px;cursor:pointer}
+button:hover,select:hover{border-color:var(--accent)}button[aria-pressed=true]{background:var(--soft);color:var(--accent);border-color:var(--accent)}
+nav{justify-content:flex-start;margin:15px 0}output{display:block;font-size:17px;font-weight:600}#status{border-left:3px solid var(--accent);background:var(--soft);padding:14px;border-radius:4px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.meter{height:10px;background:#ff746e;margin:20px 0;border-radius:6px;overflow:hidden}.meter div{background:#62ddb0;height:100%}
+input{width:100%;accent-color:var(--accent);margin:15px 0}footer{margin-top:24px;color:#9aa6b8;font-size:14px}#verdict{font-size:26px}
+@media(max-width:700px){.grid{grid-template-columns:1fr;gap:0}button{padding:10px 12px}main{margin-top:18px}}
+</style><main>
+<header><strong>Hatty’s <b>News</b></strong><small>Phase 01 &nbsp; / &nbsp; Local test page</small></header>
+<h1>Can you trust the numbers?</h1>
+<p>Try a feed outage, a unanimous vote or a prediction right before midnight. This page runs the updated news logic with sample data. Nothing here affects your live site.</p>
+<section><div class="row"><h2>News refresh</h2><nav><button id="crypto">Crypto</button><button id="world">World</button></nav></div>
+<small id="count"></small>
+<nav><button data-case="ok">All available</button><button data-case="partial">Two missing</button><button data-case="offline">Offline</button><button data-case="stale">Stale responses</button></nav>
+<output id="status" aria-live="polite"></output><p id="summary"></p>
+<button id="retry">Restore feeds and retry</button></section>
+<div class="grid"><section><h2>Community votes</h2><p>Move the slider to either end. Zero votes on one side should show 0%.</p>
+<label for="votes">Higher votes out of 10</label><input id="votes" type="range" min="0" max="10" value="0">
+<div class="row"><output id="up" style="color:#62ddb0"></output><output id="down" style="color:#ff746e"></output></div>
+<div class="meter"><div id="bar"></div></div><small id="voteCount"></small></section>
+<section><h2>24-hour prediction</h2><p>Sample call at 11:59 PM. The prediction is higher, with an entry price of $100.</p>
+<div class="row"><select id="elapsed" aria-label="Time after entry"><option value="0.033333">2 minutes later</option><option value="23">23 hours later</option><option value="24">24 hours later</option></select>
+<select id="price" aria-label="Quote"><option value="101">$101</option><option value="100">$100</option><option value="99">$99</option></select></div>
+<output id="verdict"></output><small>Scored on the first different quote received after 24 hours</small></section></div>
+<section><h2>Publication time</h2><p>Missing dates no longer make a story look like it just broke.</p><div class="row"><select id="date" aria-label="Publication time"><option value="">Missing date</option><option value="bad">Invalid date</option><option value="valid">15 minutes ago</option></select><output id="time"></output></div></section>
+<footer>Offline simulation · No live prices, ad requests, votes or push notifications. The production layout and advertising slots are separate from this test page.</footer>
+</main><script>
+(function(){
+/* APP_LOGIC */
+const el=id=>document.getElementById(id);
+let mode='crypto',scenario='ok',run=0;
+const previous={crypto:[],world:[]};
+async function refresh(){
+  const token=++run, total=api.totals[mode];
+  document.body.classList.toggle('world',mode==='world');
+  for(const id of ['crypto','world'])el(id).setAttribute('aria-pressed',String(mode===id));
+  for(const btn of document.querySelectorAll('[data-case]'))btn.setAttribute('aria-pressed',String(scenario===btn.dataset.case));
+  el('count').textContent=total+' configured RSS sources';
+  const result=await api.simulate(mode,total-(scenario==='partial'?2:0),previous[mode],scenario);
+  if(token!==run)return;
+  previous[mode]=result.articles;
+  el('status').textContent=api.feedStatus(result.received,total,result.articles.length>0,result.time);
+  el('summary').textContent=result.articles.length+' sample articles in view. '+(result.received?'Each responding test feed supplied one article.':result.articles.length?'The last working feed stayed in place.':'No cached articles available. Try restoring feeds.');
+}
+for(const id of ['crypto','world'])el(id).onclick=()=>{mode=id;refresh()};
+for(const btn of document.querySelectorAll('[data-case]'))btn.onclick=()=>{scenario=btn.dataset.case;refresh()};
+el('retry').onclick=()=>{scenario='ok';refresh()};
+function update(){
+  const up=Number(el('votes').value), result=api.normalizeCrowd(mode,'sample',{up,down:10-up});
+  el('up').textContent=result.upPct+'% higher';el('down').textContent=result.downPct+'% lower';
+  el('bar').style.width=result.upPct+'%';el('voteCount').textContent=up+' higher · '+(10-up)+' lower';
+  const verdict=api.score(Number(el('elapsed').value),Number(el('price').value));
+  el('verdict').textContent=verdict[0].toUpperCase()+verdict.slice(1);
+  el('time').textContent=api.formatTimeAgo(api.safeParseDate(el('date').value==='valid'?Date.now()-900000:el('date').value));
+}
+for(const id of ['votes','elapsed','price','date'])el(id).oninput=update;
+update();refresh();
+})();
+</script></html>

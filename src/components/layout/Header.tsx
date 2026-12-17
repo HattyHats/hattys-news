@@ -19,7 +19,8 @@ interface HeaderProps {
   onSetQuery: (q: string) => void;
   onSetFilter: (f: string) => void;
   onResetRegion?: () => void;
-  onModeSwitch: (m: AppMode) => void;
+  tech:boolean;
+  onModeSwitch: (m: AppMode,tech?:boolean) => void;
   onToggleDark: () => void;
   onManualRefresh: () => void;
   onInstallClick: () => void;
@@ -164,7 +165,7 @@ export function Header({
   onSetQuery,
   onSetFilter,
   onResetRegion,
-  onModeSwitch,
+  tech,onModeSwitch,
   onToggleDark,
   onManualRefresh,
   onInstallClick,
@@ -385,7 +386,7 @@ export function Header({
                 />
               </div>
               <span className={`logo font-display tracking-tight whitespace-nowrap truncate ${collapsed ? 'text-[15px]' : 'text-base'} sm:text-xl`}>
-                HATTY'S NEWS
+                Hatty’s <b>News</b>
               </span>
             </button>
 
@@ -479,7 +480,7 @@ export function Header({
               <div className="flex items-center p-1 bg-[var(--bg2)] border border-[var(--border)] rounded-xl shadow-sm sm:w-auto shrink-0">
                 <button
                   type="button"
-                  onClick={() => onModeSwitch('crypto')}
+                  onClick={() => onModeSwitch('crypto')} aria-pressed={mode === 'crypto'} data-edition='crypto'
                   tabIndex={collapsed ? -1 : undefined}
                   className={`flex-1 sm:flex-initial sm:px-4 min-h-10 py-1.5 rounded-lg text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all duration-200 cursor-pointer ${
                     mode === 'crypto'
@@ -487,22 +488,23 @@ export function Header({
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <span>⚡</span>
+                  <Zap aria-hidden="true" size={15} />
                   <span>CRYPTO</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => onModeSwitch('world')}
+                  onClick={() => onModeSwitch('world')} aria-pressed={mode === 'world'&&!tech} data-edition='world'
                   tabIndex={collapsed ? -1 : undefined}
                   className={`flex-1 sm:flex-initial sm:px-4 min-h-10 py-1.5 rounded-lg text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all duration-200 cursor-pointer ${
-                    mode === 'world'
+                    mode === 'world'&&!tech
                       ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-[0_0_15px_rgba(37,99,235,0.5)]'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <span>🌐</span>
+                  <Globe aria-hidden="true" size={15} />
                   <span>WORLD NEWS</span>
                 </button>
+<button type="button" data-edition="tech" aria-pressed={tech} tabIndex={collapsed?-1:undefined} onClick={()=>onModeSwitch("world",true)}>AI &amp; Tech</button>
               </div>
 
               <div className="flex-1 w-full relative">
@@ -511,7 +513,7 @@ export function Header({
                   type="text"
                   inputMode="search"
                   enterKeyHint="search"
-                  placeholder={mode === 'world' ? 'Search Reuters, AP, BBC, DW wire...' : 'Search Blockchain, Assets, Feeds...'}
+                  aria-label="Search headlines" placeholder={tech?'Search AI & tech':mode === 'world' ? 'Search world news' : 'Search crypto news'}
                   className="w-full h-10 bg-[var(--surface-solid)] border border-[var(--border)] focus:border-[var(--accent)] text-[var(--ink)] text-[16px] sm:text-xs rounded-xl py-2 pl-9 pr-11 outline-none font-sans placeholder:text-[var(--ink-muted)] transition-all"
                   value={query}
                   tabIndex={collapsed ? -1 : undefined}
@@ -550,41 +552,35 @@ export function Header({
                 className="relative w-7 h-7 rounded-lg border border-white/20 shadow-md group-hover:scale-105 transition-transform"
               />
             </div>
-            <span className="logo text-lg lg:text-xl font-display tracking-tight shrink-0 whitespace-nowrap">HATTY'S NEWS</span>
-            <span className={`hidden 2xl:inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border transition-colors ${
-              mode === 'world'
-                ? 'bg-blue-500/10 text-blue-400 border-blue-500/30'
-                : 'bg-red-500/10 text-red-500 border-red-500/20'
-            }`}>
-              <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${mode === 'world' ? 'bg-blue-400' : 'bg-red-500'}`} />
-              {mode === 'world' ? 'WORLD WIRE' : 'CRYPTO'}
-            </span>
+            <span className="logo text-lg lg:text-xl font-display tracking-tight shrink-0 whitespace-nowrap">Hatty’s <b>News</b></span>
+
           </button>
 
           {/* Mode Switcher Buttons */}
           <div className="flex items-center p-0.5 bg-[var(--bg2)] border border-[var(--border)] rounded-full shrink-0">
             <button
-              onClick={() => onModeSwitch('crypto')}
+              onClick={() => onModeSwitch('crypto')} aria-pressed={mode === 'crypto'} data-edition='crypto'
               className={`px-2.5 py-1 rounded-full text-xs font-mono font-bold flex items-center gap-1 transition-all duration-200 cursor-pointer ${
                 mode === 'crypto'
                   ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-[0_0_12px_rgba(220,38,38,0.4)] scale-100'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink)] scale-95'
               }`}
             >
-              <span>⚡</span>
+              <Zap aria-hidden="true" size={15} />
               <span>CRYPTO</span>
             </button>
             <button
-              onClick={() => onModeSwitch('world')}
+              onClick={() => onModeSwitch('world')} aria-pressed={mode === 'world'&&!tech} data-edition='world'
               className={`px-2.5 py-1 rounded-full text-xs font-mono font-bold flex items-center gap-1 transition-all duration-200 cursor-pointer ${
-                mode === 'world'
+                mode === 'world'&&!tech
                   ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-[0_0_12px_rgba(37,99,235,0.4)] scale-100'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink)] scale-95'
               }`}
             >
-              <span>🌐</span>
+              <Globe aria-hidden="true" size={15} />
               <span>WORLD<span className="hidden 2xl:inline"> NEWS</span></span>
             </button>
+<button type="button" data-edition="tech" aria-pressed={tech}  onClick={()=>onModeSwitch("world",true)}>AI &amp; Tech</button>
           </div>
 
           {/* Search Box */}
@@ -592,7 +588,7 @@ export function Header({
             <input
               id="terminal-search-input"
               type="text"
-              placeholder={mode === 'world' ? 'Search world... (/)' : 'Search crypto... (/)'}
+              aria-label="Search headlines" placeholder={tech?'Search AI & tech':mode === 'world' ? 'Search world news' : 'Search crypto news'}
               className="w-full bg-[var(--surface-solid)] border border-[var(--border)] focus:border-[var(--accent)] text-[var(--ink)] text-xs rounded-xl py-1.5 pl-8 pr-7 outline-none font-sans placeholder:text-[var(--ink-muted)] transition-all"
               value={query}
               onChange={(e) => onSetQuery(e.target.value)}

@@ -323,7 +323,7 @@ export function deduplicateClusteredArticles(
   };
 }
 
-const CURATED_TRENDING_ENTITIES: Record<AppMode, { label: string; term: string; regex: RegExp }[]> = {
+export const CURATED_TRENDING_ENTITIES: Record<AppMode, { label: string; term: string; regex: RegExp }[]> = {
   crypto: [
     { label: 'Bitcoin', term: 'Bitcoin', regex: /\b(bitcoin|btc)\b/i },
     { label: 'Ethereum', term: 'Ethereum', regex: /\b(ethereum|eth)\b/i },

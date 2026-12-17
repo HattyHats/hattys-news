@@ -29,7 +29,7 @@ const SHORTCUT_GROUPS = [
       { keys: ['P'], desc: 'Generate HD Share Snapshot Card for active/focused story' },
       { keys: ['C'], desc: 'Mark all new dispatches as Caught Up ✓' },
       { keys: ['M'], desc: 'Switch between Crypto & World News modes' },
-      { keys: ['W'], desc: 'Toggle Cards Grid vs. Terminal Wire view' },
+      { keys: ['W'], desc: 'Cycle Front page, Grid and Wire' },
       { keys: ['?'], desc: 'Open or close this Keyboard Shortcuts guide' },
     ],
   },

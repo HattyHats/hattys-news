@@ -2,8 +2,14 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://hattynews.org/</loc>
-    <lastmod>2026-12-01</lastmod>
     <changefreq>hourly</changefreq>
     <priority>1.0</priority>
   </url>
+  <url>
+    <loc>https://hattynews.org/?mode=world</loc>
+    <changefreq>hourly</changefreq>
+  </url>
+  <url><loc>https://hattynews.org/?mode=world&amp;edition=tech</loc></url>
+  <url><loc>https://hattynews.org/?mode=crypto&amp;desk=learn</loc></url>
+  <url><loc>https://hattynews.org/?mode=crypto&amp;desk=markets</loc></url>
 </urlset>

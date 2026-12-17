@@ -5,7 +5,9 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
-    "dev": "node server.js",
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "test": "node server-checks.mjs && node phase1-checks.mjs && node phase2-checks.mjs && node phase3-checks.mjs && node phase4-checks.mjs && node phase5-checks.mjs && node phase6-checks.mjs && node phase7-checks.mjs && node phase8-checks.mjs && node phase9-checks.mjs && node phase10-checks.mjs && node phase11-checks.mjs && node phase12-checks.mjs && node launch-checks.mjs",
+    "dev:checked": "node start-development.mjs",
     "start": "node server.js",
     "build": "vite build",
     "preview": "vite preview",

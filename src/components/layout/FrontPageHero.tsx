@@ -25,6 +25,8 @@ export const FRONT_PAGE_MORE_OFFSET = 7;
 export const FRONT_PAGE_BAND_OFFSET = 10;
 
 interface FrontPageHeroProps {
+  order:string[];
+  readerPoll: React.ReactNode;
   leadArticle: Article;
   latestArticles: Article[];
   moreArticles: Article[];
@@ -64,6 +66,8 @@ function isLiveQuote(quote?: { price: number; formatted: string }) {
 }
 
 export function FrontPageHero({
+  order,
+  readerPoll,
   leadArticle,
   latestArticles,
   moreArticles,
@@ -98,8 +102,8 @@ export function FrontPageHero({
   const leadCat = categoryFor(leadArticle);
   const leadOutlet = getOutletBadge(leadArticle.src);
   const leadRelated = clusterMap.get(leadArticle.id) || [];
-  const hasLeadWires = leadRelated.length > 0;
-  const leadWireCount = leadRelated.length + 1;
+  const leadWireCount = new Set([leadArticle.src,...leadRelated.map(a=>a.src)]).size;
+  const hasLeadWires = leadWireCount > 1;
   const leadSaved = savedIds.has(leadArticle.id);
   const leadIsNew = leadArticle.date.getTime() > lastVisitTime;
   const leadGlowClass =
@@ -134,16 +138,16 @@ export function FrontPageHero({
   };
 
   return (
-    <section aria-label="Front page lead story and latest wire" className="mb-6">
+    <section aria-label="Front page lead story and latest wire" className="edition-front mb-6">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_356px] lg:items-start">
         {/* Lead story (row 1, left) */}
         <article
           data-article-idx={0}
           className={`relative overflow-hidden rounded-2xl border bg-[var(--surface)] transition-shadow lg:col-start-1 lg:row-start-1 ${leadGlowClass}`}
         >
-          <div className="relative h-[228px] overflow-hidden bg-[#0c0c10] sm:h-[300px] lg:h-[360px]">
-            <CardImage article={leadArticle} mode={leadMode} priority={true} />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-transparent" />
+          <div className="edition-photo relative h-[228px] overflow-hidden bg-[#0c0c10] sm:h-[300px] lg:h-[360px]">
+            <CardImage key={leadArticle.id} article={leadArticle} mode={leadMode} priority={true} />
+
             <button
               type="button"
               onClick={() => onOpenArticle(leadArticle)}
@@ -154,7 +158,7 @@ export function FrontPageHero({
             <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-1.5">
               <span className="inline-flex h-6 items-center gap-1.5 rounded bg-[var(--accent)] px-2 font-mono text-[8.5px] font-bold uppercase tracking-[0.1em] text-white shadow-lg">
                 <Flame className="h-3 w-3 fill-current" />
-                FRONT PAGE LEAD
+                LEAD STORY
               </span>
             </div>
 
@@ -188,7 +192,7 @@ export function FrontPageHero({
               </button>
             </div>
 
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] px-4 pb-4 sm:px-5 sm:pb-5">
+            <div className="lead-copy pointer-events-none absolute inset-x-0 bottom-0 z-[2] px-4 pb-4 sm:px-5 sm:pb-5">
               <div
                 className={`mb-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.14em] ${
                   isWorldMode ? 'text-blue-200' : 'text-red-200'
@@ -196,7 +200,7 @@ export function FrontPageHero({
               >
                 {leadCat.label} · {leadMode === 'world' ? 'GLOBAL DESK' : 'CRYPTO DESK'}
               </div>
-              <h1 className="line-clamp-3 max-w-[900px] text-[23px] font-extrabold leading-[1.08] tracking-[-0.015em] text-white [text-shadow:0_3px_24px_rgba(0,0,0,0.65)] sm:text-[30px] lg:text-[38px]">
+              <h1 id="lead-headline" className="lead-title max-w-[900px] text-[23px] font-extrabold leading-[1.08] tracking-[-0.015em] text-white [text-shadow:0_3px_24px_rgba(0,0,0,0.65)] sm:text-[30px] lg:text-[38px]">
                 {leadArticle.title}
               </h1>
               <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[8.5px] uppercase tracking-[0.06em] text-white/75 sm:text-[9.5px]">
@@ -209,7 +213,7 @@ export function FrontPageHero({
                 {leadIsNew && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}
                 <span className="opacity-40">·</span>
                 <span className="text-emerald-300">
-                  {hasLeadWires ? `${leadWireCount} WIRES` : '1 SOURCE'}
+                  {hasLeadWires ? `${leadWireCount} SOURCES` : '1 SOURCE'}
                 </span>
               </div>
             </div>
@@ -218,7 +222,7 @@ export function FrontPageHero({
           <div className="p-4 sm:p-5">
             <p className="mb-3 max-w-[860px] text-[12.5px] leading-relaxed text-[var(--ink-muted)] sm:text-[13.5px]">
               {leadArticle.snippet ||
-                `Verified lead dispatch from ${leadOutlet.name}. Open the Terminal Reader for full coverage and multi-wire verification.`}
+                `Open the story from ${leadOutlet.name} to read more.`}
             </p>
 
             {leadAssets.length > 0 && (
@@ -298,24 +302,25 @@ export function FrontPageHero({
                   title={`Compare coverage across ${leadWireCount} outlets`}
                 >
                   <Radio className="h-3.5 w-3.5" />
-                  <span>{leadWireCount} WIRES</span>
+                  <span>Compare {leadWireCount} sources</span>
                   <GitCommitHorizontal className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
           </div>
+          {readerPoll}
         </article>
 
         {/* Right rail: latest, brief, markets (desktop rows 1-3) */}
         <aside className="flex min-w-0 flex-col gap-3.5 lg:col-start-2 lg:row-span-3 lg:row-start-1">
-          <section
-            aria-label="Latest wire"
+          {order.map(name=>name==="Latest wire" ? (
+          <section key={name} aria-label="Latest wire"
             className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
           >
             <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-white/[0.02] px-3 py-2.5">
-              <h2 className="font-display text-xl leading-none tracking-[0.09em] text-[var(--ink)]">LATEST</h2>
+              <h2 className="font-display text-xl leading-none tracking-[0.09em] text-[var(--ink)]">Latest stories</h2>
               <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[8px] font-bold tracking-[0.08em] text-emerald-400">
-                {newCount > 0 ? `${newCount} NEW` : 'LIVE WIRE'}
+                {newCount > 0 ? `${newCount} NEW` : 'HEADLINES'}
               </span>
             </div>
             <div>
@@ -335,14 +340,15 @@ export function FrontPageHero({
                         : ''
                     } ${isRead ? 'opacity-65 hover:opacity-100' : ''}`}
                   >
-                    <span className="w-[42px] shrink-0 pt-0.5 font-mono text-[8.5px] leading-tight text-[var(--ink-muted)]">
+                    <span className="latest-number" aria-hidden="true">{String(index+1).padStart(2,"0")}</span>
+                    <span className="edition-age w-[42px] shrink-0 pt-0.5 font-mono text-[8.5px] leading-tight text-[var(--ink-muted)]">
                       {formatTimeAgo(article.date)}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="line-clamp-2 block text-[12px] font-semibold leading-snug text-[var(--ink)] transition-colors group-hover:text-[var(--accent)]">
+                      <span className="edition-headline line-clamp-4 block text-[12px] font-semibold leading-snug text-[var(--ink)] transition-colors group-hover:text-[var(--accent)]">
                         {article.title}
                       </span>
-                      <span className="mt-1 block font-mono text-[8px] uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+                      <span className="edition-source mt-1 block font-mono text-[8px] uppercase tracking-[0.06em] text-[var(--ink-muted)]">
                         {outlet.flag} {outlet.name}
                       </span>
                     </span>
@@ -353,9 +359,8 @@ export function FrontPageHero({
             </div>
           </section>
 
-          {showBrief && (
-          <section
-            aria-label="The brief"
+          ) : name==="The brief" ? showBrief && (
+          <section key={name} aria-label="The brief"
             className={`overflow-hidden rounded-xl border border-[var(--accent)]/25 ${
               isWorldMode
                 ? 'bg-[linear-gradient(180deg,rgba(37,99,235,0.06),rgba(37,99,235,0))]'
@@ -364,7 +369,7 @@ export function FrontPageHero({
           >
             <div className="flex items-start justify-between gap-2 px-3 pb-0 pt-3">
               <div>
-                <h2 className="font-display text-xl leading-none tracking-[0.09em] text-[var(--ink)]">THE BRIEF</h2>
+                <h2 className="font-display text-xl leading-none tracking-[0.09em] text-[var(--ink)]">The brief</h2>
                 <div className="mt-1 font-mono text-[7.5px] uppercase tracking-[0.1em] text-[var(--ink-muted)]">
                   60-SECOND AUDIO · {editionLabel}
                 </div>
@@ -440,20 +445,18 @@ export function FrontPageHero({
               </button>
             </div>
           </section>
-          )}
-
-          <section
-            aria-label="Markets"
-            className="hidden overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] lg:block"
+          ) : (
+          <section key={name} aria-label="Markets"
+            className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] lg:block"
           >
             <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-white/[0.02] px-3 py-2.5">
-              <h2 className="font-display text-xl leading-none tracking-[0.09em] text-[var(--ink)]">MARKETS</h2>
+              <h2 className="font-display text-xl leading-none tracking-[0.09em] text-[var(--ink)]">Markets</h2>
               <span
                 className={`font-mono text-[7.5px] font-bold uppercase tracking-[0.08em] ${
                   liveQuoteCount > 0 ? 'text-emerald-400' : 'text-amber-400'
                 }`}
               >
-                {liveQuoteCount > 0 ? `${liveQuoteCount} LIVE` : 'AWAITING FEED'}
+                {liveQuoteCount > 0 ? `${liveQuoteCount} QUOTES` : 'AWAITING FEED'}
               </span>
             </div>
             <div>
@@ -488,6 +491,7 @@ export function FrontPageHero({
               })}
             </div>
           </section>
+          ))}
         </aside>
 
         {/* More top stories (desktop only, row 2) */}

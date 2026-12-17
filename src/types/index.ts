@@ -1,5 +1,5 @@
 export type AppMode = 'crypto' | 'world';
-export type ViewLayoutMode = 'grid' | 'wire';
+export type ViewLayoutMode = 'front' | 'grid' | 'wire';
 
 export type WorldRegionId =
   | 'all'
@@ -49,6 +49,7 @@ export interface Article {
 }
 
 export interface FearGreedData {
+  history?: (number|null)[];
   value: string;
   value_classification: string;
   timestamp: string;

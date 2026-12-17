@@ -96,7 +96,7 @@ function isAllowedUrl(inputUrl: string): boolean {
 // In-memory cache for warm Lambda executions (3-minute TTL)
 const lambdaFeedCache = new Map<string, { body: string; parsed: any; timestamp: number }>();
 
-async function fetchOrGetCachedFeed(targetUrl: string, nocache: boolean): Promise<{ parsed: any; body: string; hit: boolean }> {
+async function fetchOrGetCachedFeed(targetUrl: string, nocache: boolean): Promise<{ parsed: any; body: string; hit: boolean; stale?: boolean }> {
   const now = Date.now();
   const cached = lambdaFeedCache.get(targetUrl);
   // Even on manual refresh (nocache), reuse cache if under 35s old to avoid redundant upstream XML fetches
@@ -120,7 +120,7 @@ async function fetchOrGetCachedFeed(targetUrl: string, nocache: boolean): Promis
     return { parsed: trimmed, body: bodyStr, hit: false };
   } catch (err) {
     if (cached) {
-      return { parsed: cached.parsed, body: cached.body, hit: true };
+      return { parsed: cached.parsed, body: cached.body, hit: true, stale: true };
     }
     throw err;
   }
@@ -164,14 +164,14 @@ export const handler: Handler = async (event) => {
       };
     }
 
-    const results: Record<string, { items: any[] }> = {};
+    const results: Record<string, { items: any[]; stale?: boolean }> = {};
     await Promise.allSettled(
       urlsList.map(async (u) => {
         try {
-          const { parsed } = await fetchOrGetCachedFeed(u, nocache);
-          results[u] = { items: Array.isArray(parsed?.items) ? parsed.items : [] };
+          const { parsed, stale } = await fetchOrGetCachedFeed(u, nocache);
+          results[u] = { stale, items: Array.isArray(parsed?.items) ? parsed.items : [] };
         } catch {
-          results[u] = { items: [] };
+          results[u] = { items: [], stale: true };
         }
       })
     );
@@ -213,7 +213,7 @@ export const handler: Handler = async (event) => {
   }
 
   try {
-    const { body, hit } = await fetchOrGetCachedFeed(url, nocache);
+    const { body, hit, stale } = await fetchOrGetCachedFeed(url, nocache);
     return {
       statusCode: 200,
       headers: {
@@ -222,6 +222,7 @@ export const handler: Handler = async (event) => {
         "Cache-Control": nocache
           ? "no-store, no-cache, must-revalidate, proxy-revalidate"
           : "public, max-age=180, s-maxage=180",
+        "X-Feed-Stale": stale ? "1" : "0",
         "X-Cache": hit ? "HIT" : "MISS",
         ...(nocache ? { "Pragma": "no-cache", "Expires": "0" } : {})
       },

@@ -28,7 +28,7 @@ export function loadCachedArticlesForMode(targetMode: AppMode): Article[] {
               fullText: typeof a.fullText === 'string' ? a.fullText : undefined,
               readingMinutes: typeof a.readingMinutes === 'number' ? a.readingMinutes : undefined,
               mode: targetMode,
-              id: `${targetMode}-${a.src || 'wire'}-${normId}`,
+              id: typeof a.id === "string" && a.id.startsWith(targetMode + "-") ? a.id : `${targetMode}-${a.src || 'wire'}-${normId}`,
               img: (a.img && !a.img.startsWith('data:image/svg+xml;utf8')) ? a.img : getEditorialPhoto(a.primaryCat, title, targetMode),
               date: safeParseDate(a.date)
             };
